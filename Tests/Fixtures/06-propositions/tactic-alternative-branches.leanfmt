@@ -1,0 +1,21 @@
+example : True := by
+  have h : 0 + 1 + (0 + 2) + (0 + 3) + (0 + 4) + (0 + 5) = 15 := rfl
+  all_goals
+    first
+    | skip
+      rw [Nat.zero_add 1, Nat.zero_add 2, Nat.zero_add 3, Nat.zero_add 4, Nat.zero_add 5] at h
+      trivial
+    | assumption
+
+-----------------------------------------------------------------------------------------
+-- leanfmt: expected output below (DO NOT EDIT)
+-----------------------------------------------------------------------------------------
+example : True := by
+  have h : 0 + 1 + (0 + 2) + (0 + 3) + (0 + 4) + (0 + 5) = 15 := rfl
+  all_goals
+    first
+    | skip
+      rw [Nat.zero_add 1, Nat.zero_add 2, Nat.zero_add 3, Nat.zero_add 4, Nat.zero_add 5]
+        at h
+      trivial
+    | assumption

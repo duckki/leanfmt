@@ -154,6 +154,15 @@ def RuleContext.parentIsDeclarationPrefixOwner (context : RuleContext) : Bool :=
       || parent.nodeKind? == some .modifiedDeclaration
   | _ => false
 
+private def isTacticAlternativeBranch : SyntaxTree.Tree → Bool
+  | .node (.raw `group) #[bar, body] =>
+      bar.firstToken?.any (·.lexeme == "|") && body.isTacticSequenceTree
+  | _ => false
+
+private def RuleContext.isTacticAlternativeBody (context : RuleContext) : Bool :=
+  context.ancestors.head?.any
+    fun frame => frame.childIndex == 1 && isTacticAlternativeBranch frame.segment.parent
+
 partial def tacticCombinatorOwnsNestedBase : List Frame → Bool
   | [] => false
   | frame :: rest =>
@@ -174,7 +183,8 @@ partial def tacticCombinatorOwnsNestedBase : List Frame → Bool
 
 def defaultInheritBase (context : RuleContext) (segment : Segment) : Bool :=
   context.parentIsDeclarationPrefixOwner
-  || tacticCombinatorOwnsNestedBase context.ancestors
+  || (!context.isTacticAlternativeBody
+      && tacticCombinatorOwnsNestedBase context.ancestors)
   || context.parentIsSingletonArrayItemWrapper
   || segment.rawKind? == some `Lean.Parser.Term.letDecl
   || segment.rawKind? == some `Lean.Parser.Term.sufficesDecl
@@ -5269,11 +5279,9 @@ partial def ruleFor : SyntaxTree.Tree → Option LineBreakRule
   | .node (.raw `Lean.Parser.Term.doPatDecl) _ => some doPatternDeclRule
   | .node (.raw `Lean.Parser.Term.dbgTrace) _ => some dbgTraceRule
   | .node (.raw `Lean.Parser.Term.idbg) _ => some dbgTraceRule
-  | tree@(.node (.raw `group) children) =>
+  | tree@(.node (.raw `group) _) =>
       some
-      <| if tree.firstToken?.any (·.lexeme == "|")
-            && children.size == 2
-            && children[1]?.any SyntaxTree.Tree.isTacticSequenceTree then
+      <| if isTacticAlternativeBranch tree then
             tacticAlternativeBranchRule
           else if (declarationEquationBreaks (Segment.ofTree tree)).isEmpty then
             groupRule

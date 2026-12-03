@@ -762,11 +762,14 @@ before an application, grouping attaches the marker to the application head,
 not to the complete application. Thus `∂.pi` remains one head and its arguments
 retain ordinary application boundaries.
 
-Required proof-body boundaries share one structural multiple-tactic check for
-attached introducers and tactic alternatives. The enclosing rule owns the break;
-the protected body retains its relative layout. Record separator detection
-likewise accepts a comma owned by the preceding field-list wrapper as well as a
-direct sibling comma, without introducing a separate ellipsis layout policy.
+Attached proof introducers and labeled elimination alternatives own their
+required breaks before tactic bodies. A bare `|` in a `first` branch
+offers an optional break and keeps the first body line with the bar when it
+fits. The body establishes its indentation at the first tactic's rendered
+column, and the nested sequence inherits that base.
+
+Record separator detection accepts a comma owned by the preceding field-list
+wrapper as well as a direct sibling comma.
 
 Open-command identifier lists use the same peer flow in both `open A B C` and
 parenthesized `open A (x y z)` forms. Their parser wrappers differ, but the list

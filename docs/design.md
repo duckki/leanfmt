@@ -899,6 +899,10 @@ layout ties their arms together remain compound islands. The tactic body after
 keywords and measure. leanfmt can therefore format surrounding declarations and
 propositions without imposing a tactic style.
 
+When leanfmt reflows a `first` branch, its first line stays beside `|` when it
+fits. Later tactics align under the first tactic. An authored break after `|`
+is preserved.
+
 Equation-style theorem and definition arms begin on their own lines and use the
 declaration body indentation.
 
