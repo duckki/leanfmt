@@ -1432,8 +1432,37 @@ def tupleItemIndexes (segment : Segment) : List Nat :=
 def tupleItemCount (segment : Segment) : Nat :=
   delimitedItemCount segment
 
-def tupleBreaks (_context : RuleContext) (segment : Segment) : List BreakPoint :=
-  delimitedCollectionBreaks segment
+private def stringKeyedTupleValueIndex? (segment : Segment) : Option Nat := do
+  let some `Lean.Parser.Term.tuple := segment.rawKind? | none
+  let [key, value] := tupleItemIndexes segment | none
+  if childIsRawKind segment key `str then some value else none
+
+private def isListOrArrayKind (kind? : Option SyntaxNodeKind) : Bool :=
+  kind? == some `«term[_]» || kind? == some `«term#[_,]»
+
+private def isCollectionValue (tree : SyntaxTree.Tree) : Bool :=
+  let collection :=
+    match SyntaxTree.unwrapSingleNullTree tree with
+    | .node .application #[_, argument] => argument
+    | value => value
+  isListOrArrayKind (Segment.ofTree collection).rawKind?
+
+private def stringKeyedEntryValueIndex? (context : RuleContext) (segment : Segment)
+    : Option Nat := do
+  let tuple := Segment.ofTree segment.parent
+  let value ← stringKeyedTupleValueIndex? tuple
+  if isListOrArrayKind context.parentRawKind?
+      && (tuple.child? value).any isCollectionValue then
+    some value
+  else
+    none
+
+def tupleBreaks (context : RuleContext) (segment : Segment) : List BreakPoint :=
+  match stringKeyedEntryValueIndex? context segment with
+  | some value =>
+      let closer := (Segment.ofTree segment.parent).stop - 1
+      [boundaryBreak? segment value 1, boundaryBreak? segment closer 0].filterMap id
+  | none => delimitedCollectionBreaks segment
 
 def anonymousCtorItemIndexes (segment : Segment) : List Nat :=
   delimitedItemIndexes segment
@@ -1967,6 +1996,21 @@ def exportBreaks (_context : RuleContext) (segment : Segment) : List BreakPoint 
 
 /-! ### Applications, signatures, and binders -/
 
+private def applicationHasStringKeyedCollection (segment : Segment) : Bool :=
+  match segment.parent with
+  | .node .application #[_, argument] =>
+      let collection := Segment.ofTree argument
+      isListOrArrayKind collection.rawKind?
+      && match delimitedItemIndexes collection with
+          | first :: second :: rest =>
+              (first :: second :: rest).all
+                fun index =>
+                  (collection.child? index).any
+                    fun item =>
+                      (stringKeyedTupleValueIndex? (Segment.ofTree item)).isSome
+          | _ => false
+  | _ => false
+
 def applicationArgumentStaysAttached
     (context : RuleContext) (segment : Segment) (index : Nat)
     : Bool :=
@@ -2094,10 +2138,13 @@ def applicationRule : LineBreakRule :=
         && (applicationHasPatternLambda context segment
             || applicationHasMultipleStructuredProofArguments context segment)
     flow := fun _ _ => true
+    keepPrefixWithChildFirstLine :=
+      fun _ segment index => index == 1 && applicationHasStringKeyedCollection segment
     inheritBase :=
-      fun context _ =>
+      fun context segment =>
         applicationIsInitializeValue context
         || spacedApplicationOwnsNestedBase context.ancestors
+        || applicationHasStringKeyedCollection segment
     breakPoints := applicationBreaks
   }
 
@@ -3011,6 +3058,11 @@ def namedArgumentRule : LineBreakRule :=
 def tupleRule : LineBreakRule :=
   {
     name := "tuple"
+    flow := fun context segment => (stringKeyedEntryValueIndex? context segment).isSome
+    keepPrefixWithChildFirstLine :=
+      fun context segment index =>
+        index + 1 == (Segment.ofTree segment.parent).stop
+        && (stringKeyedEntryValueIndex? context segment).isSome
     inheritBase := fun _ _ => true
     roundUpBaseIndentation := true
     breakPoints := tupleBreaks

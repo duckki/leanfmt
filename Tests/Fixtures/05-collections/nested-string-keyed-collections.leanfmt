@@ -1,0 +1,52 @@
+import Lean
+
+open Lean
+
+def payload : Json := Json.mkObj [("version", .str "release"), ("metadata", Json.mkObj [("label", .str "a long label with some additional information"), ("values", .arr #[Json.mkObj [("type", .str "number"), ("size", (100 : Json))], Json.mkObj [("type", .str "string"), ("size", (200 : Json))]])])]
+
+def singleton : Json := Json.mkObj [("metadata", Json.mkObj [("description", .str "This capture contains the declared types and the remaining constraints.")])]
+
+def keyedArray : Array (String × Json) := #[("metadata", Json.mkObj [("left", .str "the first entry"), ("right", .str "the second entry")]), ("kind", .str "example")]
+
+def triples := [("kind", 3, 4), ("label", 5, 6)]
+-----------------------------------------------------------------------------------------
+-- leanfmt: expected output below (DO NOT EDIT)
+-----------------------------------------------------------------------------------------
+import Lean
+
+open Lean
+
+def payload : Json :=
+  Json.mkObj [
+    ("version", .str "release"),
+    ("metadata",
+      Json.mkObj [
+        ("label", .str "a long label with some additional information"),
+        ("values",
+          .arr
+            #[
+              Json.mkObj [("type", .str "number"), ("size", (100 : Json))],
+              Json.mkObj [("type", .str "string"), ("size", (200 : Json))]
+            ])
+      ])
+  ]
+
+def singleton : Json :=
+  Json.mkObj
+    [(
+      "metadata",
+      Json.mkObj
+        [(
+          "description",
+          .str "This capture contains the declared types and the remaining constraints."
+        )]
+    )]
+
+def keyedArray : Array (String × Json) :=
+  #[
+    ("metadata",
+      Json.mkObj [("left", .str "the first entry"), ("right", .str "the second entry")]),
+    ("kind", .str "example")
+  ]
+
+def triples := [("kind", 3, 4), ("label", 5, 6)]

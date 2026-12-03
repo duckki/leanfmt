@@ -2320,6 +2320,13 @@ def tupleOperand :=
 Existing punctuation is preserved, so the trailing comma above remains because
 it was present in the source; leanfmt does not add one.
 
+In a multi-item list or array, an entry with a string key and a nested collection
+keeps the key beside the opening parenthesis when it fits. This applies when the
+value is a list or array or a function applied to one. The value can wrap one
+level deeper, and the closing parenthesis follows the value when there is room.
+A list or array of string-keyed pairs can keep its opening bracket beside the
+function when it is the only argument.
+
 Anonymous constructors use the same balanced shape. Single-field constructors
 remain flat when they fit.
 
