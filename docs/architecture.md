@@ -180,6 +180,9 @@ Formatting a file follows this pipeline:
    fatal, including errors Lean recovered from; unrelated elaboration errors remain
    tolerated. Each quiet scope update checks only its own diagnostics. Frontend replay
    isolates standard output/error streams, matching quiet scope elaboration.
+   If replay fails, it requests cancellation through Lean's snapshot tree before
+   returning the parser error. This reaches asynchronous proof tasks started by
+   earlier commands in the replay.
    Both paths record let-body facts with the pre-command parser context. Frontend
    snapshots supply the state for the following command, keeping scoped syntax and
    namespace transitions equivalent without probing against the final environment.

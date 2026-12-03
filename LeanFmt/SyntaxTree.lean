@@ -4703,10 +4703,16 @@ partial def replayModulePrefix
     }
   let (_, parsed) ←
     IO.FS.withIsolatedStreams (isolateStderr := true) do
-      let snapshot ←
+      let first ←
         Language.Lean.processCommands prefixContext checkpoint.parserState
           checkpoint.commandState
-      collect checkpoint snapshot.get
+      let snapshot := first.get
+      try
+        collect checkpoint snapshot
+      catch error =>
+        -- Proof tasks from earlier commands can still be running when parsing fails.
+        (Language.toSnapshotTree snapshot).children.forM (·.cancelRec)
+        throw error
   pure parsed
 where
   collect (parsed : ModuleParseState) (snapshot : Language.Lean.CommandParsedSnapshot)

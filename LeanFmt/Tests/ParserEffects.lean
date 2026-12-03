@@ -285,6 +285,23 @@ private def assertInspectionCommands (env : Environment) : IO Unit := do
       assertTrue "additional print handlers and macros require complete prefix replay"
         (SyntaxTree.commandParseAction replaced.commandState.env stx == .frontend)
 
+private def assertFailedReplayCancelsEarlierTask (env : Environment) : IO Unit := do
+  let source := "def beforeError := 1\nneutralReplayTask\ndef incomplete := )\n"
+  let rejected ←
+    try
+      discard <| SyntaxTree.parseModuleSyntaxWithEnv env source "abandoned-replay.lean"
+      pure false
+    catch error =>
+      pure (error.toString.startsWith "failed to parse file:")
+  let some cancel ← ParserNeutralSyntax.replayTaskToken.get
+  | throw <| IO.userError "the replay did not register its test task"
+  try
+    assertTrue "a failed replay still reports the parser error" rejected
+    assertTrue "a failed replay cancels tasks from earlier commands" (← cancel.isSet)
+  finally
+    cancel.set
+    ParserNeutralSyntax.replayTaskToken.set none
+
 def run (level : OLeanLevel := .private) : IO Unit := do
   let env ←
     SyntaxTree.importEnvironment #[{ module := `LeanFmt.Tests.ParserNeutralSyntax }]
@@ -294,5 +311,6 @@ def run (level : OLeanLevel := .private) : IO Unit := do
   assertScopedOpenDeclarations env
   assertIntegrationOptions
   assertInspectionCommands env
+  assertFailedReplayCancelsEarlierTask env
 
 end LeanFmt.Tests.ParserEffects
