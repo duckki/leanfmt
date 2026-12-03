@@ -901,7 +901,9 @@ propositions without imposing a tactic style.
 
 When leanfmt reflows a `first` branch, its first line stays beside `|` when it
 fits. Later tactics align under the first tactic. An authored break after `|`
-is preserved.
+is preserved. The `first` and `solve` tactics also keep authored breaks between
+branches and start a new line after a multiline branch. Sibling bars align to
+the indentation of their first bar, including when it follows `solve` inline.
 
 Equation-style theorem and definition arms begin on their own lines and use the
 declaration body indentation.

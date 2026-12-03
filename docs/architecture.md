@@ -766,7 +766,9 @@ Attached proof introducers and labeled elimination alternatives own their
 required breaks before tactic bodies. A bare `|` in a `first` branch
 offers an optional break and keeps the first body line with the bar when it
 fits. The body establishes its indentation at the first tactic's rendered
-column, and the nested sequence inherits that base.
+column, and the nested sequence inherits that base. The `first` and `solve`
+branch lists use their first bar as the local indentation base. Their flow
+retains authored breaks and separates a sibling after a multiline branch.
 
 Record separator detection accepts a comma owned by the preceding field-list
 wrapper as well as a direct sibling comma.

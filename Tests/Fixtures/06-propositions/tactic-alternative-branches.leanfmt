@@ -7,6 +7,32 @@ example : True := by
       trivial
     | assumption
 
+example (tag : Option Nat) : True := by
+  all_goals
+    first
+    | skip
+      cases tag with
+      | some value =>
+        skip
+        trivial
+      | none => trivial
+    | simp only [Nat.zero_add 1, Nat.zero_add 2, Nat.zero_add 3, Nat.zero_add 4, Nat.zero_add 5, Nat.zero_add 6]
+
+example (done : Except Unit Unit) : True := by
+  all_goals
+    repeat' first
+      | contradiction
+      | solve | cases done <;> constructor
+      | simp only [bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at done
+      | split at done
+
+example (tag : Option Nat) : True := by
+  all_goals
+    first
+    | solve | cases tag <;> constructor
+            | simp only [Nat.zero_add 1, Nat.zero_add 2, Nat.zero_add 3, Nat.zero_add 4, Nat.zero_add 5, Nat.zero_add 6]
+    | trivial
+
 -----------------------------------------------------------------------------------------
 -- leanfmt: expected output below (DO NOT EDIT)
 -----------------------------------------------------------------------------------------
@@ -19,3 +45,33 @@ example : True := by
         at h
       trivial
     | assumption
+
+example (tag : Option Nat) : True := by
+  all_goals
+    first
+    | skip
+      cases tag with
+      | some value =>
+        skip
+        trivial
+      | none => trivial
+    | simp only [Nat.zero_add 1, Nat.zero_add 2, Nat.zero_add 3, Nat.zero_add 4,
+        Nat.zero_add 5, Nat.zero_add 6]
+
+example (done : Except Unit Unit) : True := by
+  all_goals
+    repeat' first
+    | contradiction
+    | solve | cases done <;> constructor
+    | simp only [bind, Except.bind, pure, Except.pure, throw, throwThe,
+        MonadExceptOf.throw]
+        at done
+    | split at done
+
+example (tag : Option Nat) : True := by
+  all_goals
+    first
+    | solve | cases tag <;> constructor
+            | simp only [Nat.zero_add 1, Nat.zero_add 2, Nat.zero_add 3, Nat.zero_add 4,
+                Nat.zero_add 5, Nat.zero_add 6]
+    | trivial

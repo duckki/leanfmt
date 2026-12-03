@@ -1007,8 +1007,6 @@ def nullInheritBase (context : RuleContext) (segment : Segment) : Bool :=
   || parentIsRawKind context `Lean.Parser.Term.letRecDecls
   || parentIsRawKind context `Lean.Parser.Term.letRecDecl
   || parentIsRawKind context `Lean.Parser.Tactic.renameI
-  || parentIsRawKind context `Lean.Parser.Tactic.first
-  || parentIsRawKind context `Lean.solveTactic
   || parentIsRawKind context `Lean.Parser.Tactic.cases
   || parentIsRawKind context `Lean.Parser.Tactic.inductionAlts
   || parentIsRawKind context `Lean.Parser.Tactic.inductionAlt
@@ -1580,6 +1578,22 @@ def tacticAlternativeSequenceBreaks (context : RuleContext) (segment : Segment)
               childIsRawKind segment index `Lean.Parser.Tactic.inductionAlt with
     | [] | [_] => []
     | _ :: rest => rest.filterMap fun index => boundaryBreak? segment index 0
+  else
+    []
+
+private def tacticBranchSequence (context : RuleContext) : Bool :=
+  context.parentRawKind?.any
+    fun kind => kind == `Lean.Parser.Tactic.first || kind == `Lean.solveTactic
+
+private def tacticBranchSequenceBreaks (context : RuleContext) (segment : Segment)
+    : List BreakPoint :=
+  if tacticBranchSequence context then
+    segment.indexes.filterMap
+      fun index =>
+        if (segment.child? index).any isTacticAlternativeBranch then
+          boundaryBreak? segment index 0
+        else
+          none
   else
     []
 
@@ -3559,6 +3573,7 @@ def nullBreaks (context : RuleContext) (segment : Segment) : List BreakPoint :=
   ++ nestedStructInstFieldEquationBreaks context segment
   ++ inductiveAlternativeBreaks context segment
   ++ tacticAlternativeSequenceBreaks context segment
+  ++ tacticBranchSequenceBreaks context segment
   ++ tacticSequenceItemBreaks context segment
   ++ quantifierBinderBreaks context segment
   ++ extendedBinderCollectionBreaks context segment
@@ -3614,9 +3629,11 @@ def nullRule : LineBreakRule :=
   {
     name := "null"
     mandatory := nullBreaksMandatory
+    useExistingBreaks := fun context _ => tacticBranchSequence context
     flow :=
       fun context segment =>
         !(structureParentBreaks context segment).isEmpty
+        || !(tacticBranchSequenceBreaks context segment).isEmpty
         || !(quantifierBinderBreaks context segment).isEmpty
         || !(extendedBinderCollectionBreaks context segment).isEmpty
         || !(renameIdentifierBreaks context segment).isEmpty
@@ -3628,7 +3645,9 @@ def nullRule : LineBreakRule :=
         || !(exportItemBreaks context segment).isEmpty
         || !(infixAlternativeBreaks context segment).isEmpty
         || !(nestedStructInstFieldEquationBreaks context segment).isEmpty
-    inheritBase := nullInheritBase
+    inheritBase :=
+      fun context segment =>
+        !tacticBranchSequence context && nullInheritBase context segment
     breakPoints := nullBreaks
   }
 
