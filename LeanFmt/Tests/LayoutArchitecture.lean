@@ -1,3 +1,4 @@
+import LeanFmt.Formatter
 import LeanFmt.Formatter.LayoutPlan
 import LeanFmt.Formatter.OriginalTree
 import LeanFmt.Formatter.Rebase
@@ -74,10 +75,33 @@ def assertRebaseAnchor : IO Unit := do
   let movedLeft : Formatter.Rebase.Anchor := { sourceColumn := 8, outputColumn := 4 }
   assertTrue "rebase anchors shift left without underflow" (movedLeft.shiftColumn 2 == 0)
 
+def assertRetainedBreakCacheMatchesTrace : IO Unit := do
+  let env ← Formatter.defaultEnvironment
+  let payload :=
+    (List.range 5).foldl
+      (fun nested level =>
+        "Json.mkObj [(\"level"
+        ++ toString level
+        ++ "\", .arr #["
+        ++ nested
+        ++ "]), (\"enabled\", .bool true)]")
+      "Json.mkObj [(\"bound\", (122 : Json)), (\"tag\", .str \"retained payload\")]"
+  let source := "open Lean\n\ndef payload : Json := " ++ payload ++ "\n"
+  let options : Formatter.Options := { lineWidth := 40 }
+  let compact ← SyntaxTree.parseModuleStringWithEnv env source "retained-break-cache.lean"
+  let multiline := Formatter.formatModule compact options
+  -- The second render encounters the breaks inserted by the first render.
+  let prepared ←
+    SyntaxTree.parseModuleStringWithEnv env multiline "retained-break-cache.lean"
+  let (uncached, _) := Formatter.Debug.formatModuleWithTrace prepared options
+  assertTrue "retained-break reuse matches the traced layout"
+    (Formatter.formatModule prepared options == uncached)
+
 def run : IO Unit := do
   assertSourceBoundaryFacts
   assertResolvedLayoutPlan
   assertOriginalIslandPolicies
   assertRebaseAnchor
+  assertRetainedBreakCacheMatchesTrace
 
 end LeanFmt.Tests.LayoutArchitecture

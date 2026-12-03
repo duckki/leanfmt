@@ -565,12 +565,18 @@ alternative emission policies, and retries do not add entries. Nested retries
 inherit it; returning from the owner restores the enclosing cache. Owners whose
 first attempt succeeds do not allocate this cache.
 
-An unchanged token prefix is not a sufficient key for rendered-piece reuse.
-Contextual rules can inspect the entire enclosing segment, and regrouping changes
-that segment even before the first changed token. A future reuse contract must
-resolve those dependencies as well as incoming indentation and whitespace,
-trailing fit context, feedback, and tracing. The source-facts cache does not grant
-that contract.
+A separate cache records the chosen layout at a flow boundary with retained
+source breaks, including the computed layout when the retained-break trial fails.
+Each render starts with an empty cache for its prepared view. Ancestor child
+indices identify the node in that view, and the ancestor ranges and resolved plan
+capture the slice and rule context. The key also records incoming whitespace,
+indentation, overflow counters, suffix width, and retained break positions.
+Tracing, guarded joins, and emission alternatives bypass this cache.
+
+The entry holds the emitted fragment and its final renderer state. A cache hit
+appends the fragment to the caller's prefix. The normal branches can discard
+speculative output and keep the cache entries produced while trying it. The
+cache starts over at 4,096 entries or 8 MiB of stored line and fragment text.
 
 When a complete owner reports a newly split join, rendering retries that owner
 from its unchanged incoming state and original tree, with the join disabled.

@@ -10,19 +10,19 @@ inductive Mode where
   | mandatory
   | balanced
   | flow
-deriving BEq, Repr
+deriving BEq, Hashable, Repr
 
 inductive SourceBreakPolicy where
   | ignore
   | preserve
-deriving BEq, Repr
+deriving BEq, Hashable, Repr
 
 inductive BasePolicy where
   | local
   | inherited
   | rounded
   | inheritedRounded
-deriving BEq, Repr
+deriving BEq, Hashable, Repr
 
 def BasePolicy.ofFlags (inheritBase roundUp : Bool) : BasePolicy :=
   match inheritBase, roundUp with
@@ -42,23 +42,23 @@ def BasePolicy.roundsUp : BasePolicy → Bool
 inductive TailPolicy where
   | unchanged
   | lift
-deriving BEq, Repr
+deriving BEq, Hashable, Repr
 
 inductive PrefixPolicy where
   | independent
   | keepWithChildFirstLine
-deriving BEq, Repr
+deriving BEq, Hashable, Repr
 
 inductive LeadingBoundaryPolicy where
   | preserveWithOriginal
   | formatWithParent
-deriving BEq, Repr
+deriving BEq, Hashable, Repr
 
 structure ChildBoundaryPlan where
   index : Nat
   prefixPolicy : PrefixPolicy := .independent
   originalLeading : LeadingBoundaryPolicy := .preserveWithOriginal
-deriving BEq, Repr
+deriving BEq, Hashable, Repr
 
 structure Plan where
   name : String
@@ -69,7 +69,7 @@ structure Plan where
   startAlignment : LineBreakRules.StartAlignment
   breakPoints : List LineBreakRules.BreakPoint
   children : List ChildBoundaryPlan
-deriving Repr
+deriving BEq, Hashable, Repr
 
 def contentChildIndexAtOrAfter? (segment : LineBreakRules.Segment) (index : Nat)
     : Option Nat :=

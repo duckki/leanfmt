@@ -126,6 +126,7 @@ rendering can reuse classification results without moving syntax policy into the
 structure TreeLayoutSummary where
   retryOwner? : Option LayoutTree.RetryOwner := none
   originalPlan? : Option OriginalTree.IslandPlan := none
+  hasEmissionAlternative : Bool := false
   literalShape : LineBreakRules.LiteralShape := .ordinary
   startsWithOriginalEmission : Bool := false
   startsWithRetainedOriginalBoundary : Bool := false
@@ -255,13 +256,19 @@ partial def withAlternative
   match alternative, facts with
   | .unchanged, _ => facts
   | .preserve plan, .node summary children =>
-      .node (resolveSummary source summary (some plan) children) children
+      .node
+        (resolveSummary source { summary with hasEmissionAlternative := true }
+          (some plan) children)
+        children
   | .structural alternatives, .node summary children =>
       let children :=
         children.mapIdx
           fun index child =>
             child.withAlternative source (alternatives[index]?.getD .unchanged)
-      .node (resolveSummary source summary none children) children
+      .node
+        (resolveSummary source { summary with hasEmissionAlternative := true }
+          none children)
+        children
 
 /-- Canonical source facts only: no retry descriptors or emission-policy overrides.
 Entries are scoped to one source and checked against the complete tree on lookup. -/
@@ -360,17 +367,17 @@ end TreeLayoutFacts
 structure SourceBreak where
   index : Nat
   indent : Nat
-deriving BEq, Repr
+deriving BEq, Hashable, Repr
 
 structure TailIndentationAnchor where
   stop : Nat
   indentation : Nat
-deriving Repr
+deriving BEq, Hashable, Repr
 
 inductive CommandBoundarySpacing where
   | lineBreak
   | blankLine
-deriving BEq, Repr
+deriving BEq, Hashable, Repr
 
 structure RenderState where
   options : Options := {}
@@ -2388,11 +2395,146 @@ def commandBoundaryPlan
 
 /-! ## Recursive rendering -/
 
+private structure RetainedBreakToken where
+  token : SyntaxTree.Token
+deriving BEq
+
+private instance : Hashable RetainedBreakToken where
+  hash key := hash (key.token.span.start.byteIdx, key.token.span.stop.byteIdx)
+
+private structure RetainedBreakRange where
+  start : Nat
+  stop : Nat
+  literalShape : LineBreakRules.LiteralShape
+deriving BEq, Hashable
+
+private def RetainedBreakRange.ofSegment (segment : LineBreakRules.Segment)
+    : RetainedBreakRange :=
+  { start := segment.start, stop := segment.stop, literalShape := segment.literalShape }
+
+private structure RetainedBreakKey where
+  ancestors : List (RetainedBreakRange × Nat)
+  range : RetainedBreakRange
+  plan : LayoutPlan.Plan
+  breaks : List SourceBreak
+  currentLine : String
+  lastToken? : Option RetainedBreakToken
+  outputLineBreakCount : Nat
+  completedLineOverflowCount : Nat
+  introducedAtomicOverflowCount : Nat
+  pendingIndent? : Option Nat
+  pendingCommandBoundary? : Option CommandBoundarySpacing
+  preserveNextStandaloneCommentIndent : Bool
+  movePendingCommentAfterToken : Bool
+  segmentBaseColumn : Nat
+  segmentIndentation : Nat
+  layoutAnchor : Nat × Nat
+  tailIndentation? : Option Nat
+  tailIndentationStop? : Option Nat
+  tailIndentationAnchors : List TailIndentationAnchor
+  breakIndentationShift : Nat
+  lineFitSuffixWidth : Nat
+  usingExistingBreaks : Bool
+  stopAfterBrokenJoin : Bool
+deriving BEq, Hashable
+
+private def RetainedBreakKey.ofState (state : RenderState)
+    (segment : LineBreakRules.Segment) (plan : LayoutPlan.Plan)
+    (breaks : List SourceBreak) (usingExistingBreaks stopAfterBrokenJoin : Bool)
+    : RetainedBreakKey :=
+  {
+    ancestors :=
+      state.context.ancestors.map
+        fun frame =>
+          (RetainedBreakRange.ofSegment frame.segment, frame.childIndex)
+    range := RetainedBreakRange.ofSegment segment
+    plan,
+    breaks,
+    usingExistingBreaks,
+    stopAfterBrokenJoin
+    currentLine := state.currentLine
+    lastToken? := state.lastToken?.map RetainedBreakToken.mk
+    outputLineBreakCount := state.outputLineBreakCount
+    completedLineOverflowCount := state.completedLineOverflowCount
+    introducedAtomicOverflowCount := state.introducedAtomicOverflowCount
+    pendingIndent? := state.pendingIndent?
+    pendingCommandBoundary? := state.pendingCommandBoundary?
+    preserveNextStandaloneCommentIndent := state.preserveNextStandaloneCommentIndent
+    movePendingCommentAfterToken := state.movePendingCommentAfterToken
+    segmentBaseColumn := state.segmentBaseColumn
+    segmentIndentation := state.segmentIndentation
+    layoutAnchor := (state.layoutAnchor.sourceColumn, state.layoutAnchor.outputColumn)
+    tailIndentation? := state.tailIndentation?
+    tailIndentationStop? := state.tailIndentationStop?
+    tailIndentationAnchors := state.tailIndentationAnchors
+    breakIndentationShift := state.breakIndentationShift
+    lineFitSuffixWidth := state.lineFitSuffixWidth
+  }
+
+private structure RetainedBreakCache where
+  enabled : Bool := false
+  entries : Std.HashMap RetainedBreakKey RenderState := {}
+  textBytes : Nat := 0
+
+private def RetainedBreakCache.insert (cache : RetainedBreakCache)
+    (key : RetainedBreakKey) (fragment : RenderState)
+    : RetainedBreakCache :=
+  let limit := 8 * 1024 * 1024
+  let weight :=
+    key.currentLine.utf8ByteSize
+    + fragment.output.utf8ByteSize
+    + fragment.currentLine.utf8ByteSize
+  if limit < weight then
+    cache
+  else
+    let cache :=
+      if cache.entries.size >= 4096 || limit < cache.textBytes + weight then
+        { cache with entries := {}, textBytes := 0 }
+      else
+        cache
+    {
+      cache with
+        entries := cache.entries.insert key fragment
+        textBytes := cache.textBytes + weight
+    }
+
+private abbrev Rendering := StateM RetainedBreakCache
+
+/-- A render has one source and one prepared tree. Its ancestor indices identify
+the node within that tree, including any segment slices used by contextual rules.
+The cache is enabled only for an untraced view without join retries. -/
+private def reuseRetainedBreakLayout (state : RenderState)
+    (segment : LineBreakRules.Segment) (plan : LayoutPlan.Plan)
+    (breaks : List SourceBreak) (usingExistingBreaks : Bool) (stopAfterBrokenJoin : Bool)
+    (render : Unit → Rendering RenderState)
+    : Rendering RenderState := do
+  let cache : RetainedBreakCache ← get
+  if !cache.enabled
+      || !state.layoutFacts?.any (fun facts => !facts.summary.hasEmissionAlternative) then
+    render ()
+  else
+    let key :=
+      RetainedBreakKey.ofState state segment plan breaks
+        usingExistingBreaks stopAfterBrokenJoin
+    match cache.entries[key]? with
+    | some fragment => return { fragment with output := state.output ++ fragment.output }
+    | none =>
+        let rendered ← render ()
+        -- The renderer only rewrites text appended after the incoming prefix.
+        let output :=
+          SyntaxTree.sourceText rendered.output state.output.endPos.offset
+            rendered.output.endPos.offset
+        modify
+          fun (cache : RetainedBreakCache) => cache.insert key { rendered with output }
+        return rendered
+
+namespace Rendering
+
 mutual
 
   partial def renderSegment (state : RenderState) (segment : LineBreakRules.Segment)
       (prepared? : Option LayoutPlan.Plan := none)
-      : RenderState :=
+      : Rendering RenderState := do
     match state.layoutFacts?.bind (·.summary.retryOwner?) with
     | some owner =>
         if segment.start == 0
@@ -2404,10 +2546,10 @@ mutual
 
   partial def renderRetryOwner (state : RenderState) (segment : LineBreakRules.Segment)
       (prepared? : Option LayoutPlan.Plan) (owner : LayoutTree.RetryOwner)
-      : RenderState :=
+      : Rendering RenderState := do
     -- First collect simultaneous failures; later attempts may abandon a doomed tail.
     -- Only this retry boundary receives incomplete attempts, never fit comparisons.
-    let rendered :=
+    let rendered ←
       renderSegmentCore state segment prepared?
         (stopAfterBrokenJoin := !owner.disabled.isEmpty)
     let first := owner.tree.firstToken?.map (·.span.start.byteIdx) |>.getD 0
@@ -2416,7 +2558,7 @@ mutual
       rendered.brokenJoins.filter
         fun key => first <= key && key < last && !state.brokenJoins.contains key
     if broken.isEmpty then
-      rendered
+      return rendered
     else
       let disabled := broken.fold (fun acc key => acc.insert key) owner.disabled
       let view := LayoutTree.prepare state.source owner.tree disabled owner.boundaries
@@ -2426,7 +2568,7 @@ mutual
         else
           state.retryFacts
       let layoutFacts? := some (TreeLayoutFacts.ofPrepared state.source view retryFacts)
-      let rendered :=
+      let rendered ←
         renderSegment
           {
             state with
@@ -2435,7 +2577,7 @@ mutual
               guardedJoins := state.guardedJoins.filter fun key => !broken.contains key
           }
           (TreeLayoutFacts.segmentOfTree view.tree layoutFacts?)
-      {
+      return {
         rendered with
           guardedJoins := state.guardedJoins,
           layoutFacts? := state.layoutFacts?
@@ -2445,7 +2587,7 @@ mutual
   partial def renderSegmentCore (state : RenderState) (segment : LineBreakRules.Segment)
       (prepared? : Option LayoutPlan.Plan := none)
       (stopAfterBrokenJoin : Bool := false)
-      : RenderState :=
+      : Rendering RenderState := do
     let plan := prepared?.getD (LayoutPlan.resolve state.context segment)
     let tailIndentationStop? :=
       match segment.parent with
@@ -2507,13 +2649,14 @@ mutual
     let state := { state with tailIndentationStop?, tailIndentationAnchors }
     let state := state.traceSegment segment plan.name
     match segment.parent with
-    | .missing => state
-    | .leaf token => state.emitToken token
+    | .missing => return state
+    | .leaf token => return state.emitToken token
     | .node _ children =>
         if segment.start == 0 && segment.stop == children.size then
           match originalPlanForTree state.source segment.parent state.layoutFacts? with
           | some islandPlan =>
-              state.emitOriginalTree segment.parent (islandPlan? := some islandPlan)
+              return state.emitOriginalTree segment.parent
+                (islandPlan? := some islandPlan)
           | none =>
               renderSegmentByPlan state segment plan stopAfterBrokenJoin
         else
@@ -2522,7 +2665,7 @@ mutual
   partial def renderSegmentByPlan (state : RenderState) (segment : LineBreakRules.Segment)
       (plan : LayoutPlan.Plan)
       (stopAfterBrokenJoin : Bool := false)
-      : RenderState :=
+      : Rendering RenderState := do
     let facts :=
       match state.layoutFacts? with
       | some facts => facts
@@ -2536,7 +2679,7 @@ mutual
       else
         state
     if plan.isAtomic then
-      renderWithoutRuleBreaks state segment
+      return renderWithoutRuleBreaks state segment
     else if plan.isMandatory && !plan.breakPoints.isEmpty then
       renderBalancedSegment state segment plan
         (stopAfterBrokenJoin := stopAfterBrokenJoin)
@@ -2563,7 +2706,7 @@ mutual
                         state.layoutFacts?))
           && (!keepsPrefixWithChildFirstLine || probe.flat)
           && !hasRetainedSourceBreak then
-        state.commitLayoutProbe probe
+        return state.commitLayoutProbe probe
       else
         renderAfterFlatFailure state segment plan stopAfterBrokenJoin
 
@@ -2571,7 +2714,7 @@ mutual
       (state : RenderState) (segment : LineBreakRules.Segment)
       (plan : LayoutPlan.Plan)
       (stopAfterBrokenJoin : Bool := false)
-      : RenderState :=
+      : Rendering RenderState := do
     if plan.isFlow then
       renderFlowSegment state segment plan
     else
@@ -2582,7 +2725,7 @@ mutual
       (state : RenderState) (segment : LineBreakRules.Segment)
       (plan : LayoutPlan.Plan)
       (stopAfterBrokenJoin : Bool := false)
-      : RenderState :=
+      : Rendering RenderState := do
     let fallback (_ : Unit) := renderRuleLayout state segment plan stopAfterBrokenJoin
     let movesLeadingCommentWithPrefix :=
       segment.indexes.any
@@ -2603,21 +2746,24 @@ mutual
       match sourceBreaksForRule? state segment plan with
       | none => fallback ()
       | some sourceBreaks =>
-          match renderFlowSegmentWithSourceBreaks state segment sourceBreaks with
-          | .accepted candidate => candidate
-          | .invalid | .overflow => fallback ()
+          reuseRetainedBreakLayout state segment plan sourceBreaks false
+            stopAfterBrokenJoin
+            fun _ => do
+              match ← renderFlowSegmentWithSourceBreaks state segment sourceBreaks with
+              | .accepted candidate => return candidate
+              | .invalid | .overflow => fallback ()
 
   partial def renderUsingExistingBreaks
       (state : RenderState) (segment : LineBreakRules.Segment)
       (plan : LayoutPlan.Plan)
       (stopAfterBrokenJoin : Bool := false)
-      : RenderState :=
-    let renderFlatOrRuleLayout (_ : Unit) :=
+      : Rendering RenderState := do
+    let renderFlatOrRuleLayout (_ : Unit) : Rendering RenderState := do
       let probe := measureLayout state segment false
       if probe.acceptedForRule plan.isFlow plan.breakPoints
           && !treeContainsLineCommentForcedBreak state.source segment.parent
                 state.layoutFacts? then
-        state.commitLayoutProbe probe
+        return state.commitLayoutProbe probe
       else
         renderRuleLayout state segment plan stopAfterBrokenJoin
     if !plan.isFlow then
@@ -2631,22 +2777,25 @@ mutual
     else
       match sourceBreaksForRule? state segment plan with
       | some sourceBreaks =>
-          match renderFlowSegmentWithSourceBreaks state segment sourceBreaks with
-          | .accepted rendered => rendered
-          | .overflow => renderRuleLayout state segment plan stopAfterBrokenJoin
-          | .invalid =>
-              if segmentContainsMultilineOriginalEmission state.source segment
-                  state.layoutFacts? then
-                renderRuleLayout state segment plan stopAfterBrokenJoin
-              else
-                renderFlatOrRuleLayout ()
+          reuseRetainedBreakLayout state segment plan sourceBreaks true
+            stopAfterBrokenJoin
+            fun _ => do
+              match ← renderFlowSegmentWithSourceBreaks state segment sourceBreaks with
+              | .accepted rendered => return rendered
+              | .overflow => renderRuleLayout state segment plan stopAfterBrokenJoin
+              | .invalid =>
+                  if segmentContainsMultilineOriginalEmission state.source segment
+                      state.layoutFacts? then
+                    renderRuleLayout state segment plan stopAfterBrokenJoin
+                  else
+                    renderFlatOrRuleLayout ()
       | none => renderFlatOrRuleLayout ()
 
   partial def renderNestedSegment
       (state : RenderState) (segment : LineBreakRules.Segment) (index : Nat)
       (child : SyntaxTree.Tree) (suffixStop? : Option Nat := none)
       (keepLeadingCommentWithPrefix : Bool := false)
-      : RenderState :=
+      : Rendering RenderState := do
     let childLayoutFacts? := state.layoutFacts? >>= (·.child? index)
     let originalPlan? := originalPlanForTree state.source child childLayoutFacts?
     let emitOriginal := originalPlan?.isSome
@@ -2845,7 +2994,7 @@ mutual
         (respectPendingIndent := respectPendingIndent)
         (rebaseSourceTextTargetColumn? := targetColumn?)
         (islandPlan? := islandPlan?)
-    let rendered :=
+    let rendered ←
       if emitOriginal
           && OriginalTree.canUseStructuralLayoutAfterParentMove child
           && (formatLeadingBoundary && OriginalTree.canUseStructuralOverflowFallback child
@@ -2854,13 +3003,14 @@ mutual
                     parentRelativeOriginalColumn? != some desiredIndent) then
         renderSegmentByPlan childState childSegment childPlan
       else if emitOriginal then
-        emitOriginalAt
-          (!startsOnNewSourceLine || state.pendingCommandBoundary?.isSome)
-          none originalPlan?
+        pure
+        <| emitOriginalAt
+            (!startsOnNewSourceLine || state.pendingCommandBoundary?.isSome)
+            none originalPlan?
       else
         renderSegment childState childSegment
           (some { childPlan with breakPoints := childBreakPoints })
-    let rendered :=
+    let rendered ← do
       let overflowCount := renderedOverflowCount childState rendered
       let suffixOverflowsPreservedProof :=
         originalPlan?.any
@@ -2896,10 +3046,10 @@ mutual
                   layoutFacts? := some (facts.withAlternative state.source alternative)
               }
           | none => childState
-        let structural := renderSegmentByPlan structuralState childSegment childPlan
-        preferCandidateWithFewerOverflows childState rendered structural
+        let structural ← renderSegmentByPlan structuralState childSegment childPlan
+        pure (preferCandidateWithFewerOverflows childState rendered structural)
       else
-        rendered
+        pure rendered
     let rendered :=
       if childPlan.isAtomic && atomicTreeIntroducedOverflow childState rendered child then
         {
@@ -2951,27 +3101,27 @@ mutual
         else
           let original := emitOriginalAt true targetColumn? none
           preferCandidateWithFewerOverflows childState rendered original
-    scope.restore rendered
+    return scope.restore rendered
 
   partial def renderChildren (state : RenderState) (segment : LineBreakRules.Segment)
-      : RenderState :=
+      : Rendering RenderState := do
     match segment.parent with
-    | .missing => state
-    | .leaf token => state.emitToken token
+    | .missing => return state
+    | .leaf token => return state.emitToken token
     | .node _ _ =>
-        segment.indexes.foldl
+        segment.indexes.foldlM
           (fun state index =>
             match segment.child? index with
             | some child => renderNestedSegment state segment index child
-            | none => state)
+            | none => pure state)
           state
 
   partial def renderSegmentRange
       (state : RenderState) (segment : LineBreakRules.Segment)
       (start stop : Nat)
-      : RenderState :=
+      : Rendering RenderState := do
     if start >= stop then
-      state
+      return state
     else if start == segment.start && stop == segment.stop then
       renderChildren state (segment.slice start stop)
     else
@@ -2979,10 +3129,10 @@ mutual
 
   partial def renderFlowSegmentWithSourceBreaks
       (entry : RenderState) (segment : LineBreakRules.Segment) (breaks : List SourceBreak)
-      : SourceBreakAttempt :=
+      : Rendering SourceBreakAttempt := do
     let layout : SourceBreakLayout := { segment, breaks }
     let continuationIndex? := LineBreakRules.flowContinuationIndex? segment
-    let rec loop (state : RenderState) (index : Nat) : SourceBreakAttempt :=
+    let rec loop (state : RenderState) (index : Nat) : Rendering SourceBreakAttempt := do
       if index < segment.stop then
         match segment.child? index with
         | none => loop state (index + 1)
@@ -2999,25 +3149,25 @@ mutual
             if continuationIndex? == some index && sourceBreak?.isSome then
               -- The retained break separates the continuation from this fit decision.
               if renderedCandidateFits entry state.withoutLineFitSuffix then
-                .accepted (renderChild ())
+                return .accepted (← renderChild ())
               else
-                .overflow
+                return .overflow
             else
-              let rendered := renderChild ()
+              let rendered ← renderChild ()
               if sourceBreak?.isNone && renderedTreeIsMultiline before rendered child then
-                .invalid
+                return .invalid
               else
                 loop rendered (index + 1)
       else if renderedCandidateFits entry state then
-        .accepted state
+        return .accepted state
       else
-        .overflow
+        return .overflow
     loop entry segment.start
 
   partial def renderFlowSegment
       (state : RenderState) (segment : LineBreakRules.Segment)
       (plan : LayoutPlan.Plan)
-      : RenderState :=
+      : Rendering RenderState := do
     match SyntaxTree.Tree.firstToken? segment.parent with
     | none => renderChildren state segment
     | some _ =>
@@ -3061,9 +3211,9 @@ mutual
   partial def renderFlowChildren
       (state : RenderState) (flow : FlowRenderContext) (index : Nat)
       (breakAfterPreviousChild : Bool)
-      : RenderState :=
+      : Rendering RenderState := do
     if index >= flow.segment.stop then
-      state
+      return state
     else
       match flow.segment.child? index with
       | none =>
@@ -3127,7 +3277,7 @@ mutual
                 && childStartsWithLineBreakingComment
                 && (keepsPrefixWithChildFirstLine
                     || flow.plan.formatsOriginalLeadingBoundary index))
-          let renderNestedAndContinue (state : RenderState) :=
+          let renderNestedAndContinue (state : RenderState) : Rendering RenderState := do
             let before := state
             let nextBreakIndex := flow.nextBreakIndex index
             let suffixStop :=
@@ -3138,21 +3288,21 @@ mutual
             let renderNested (state : RenderState) :=
               renderNestedSegment state flow.segment index child (some suffixStop)
                 (keepPrefixWithChildFirstLine && childStartsWithLineBreakingComment)
-            let rendered := renderNested state
-            let rendered :=
+            let rendered ← renderNested state
+            let rendered ←
               match flow.breakAt? index with
-              | some breakPoint =>
+              | some breakPoint => do
                   if state.pendingIndent?.isNone
                       && 0 < renderedOutputOverflowCount state rendered then
-                    let candidate := renderNested (flow.withBreak state breakPoint)
+                    let candidate ← renderNested (flow.withBreak state breakPoint)
                     if renderedOutputOverflowCount state candidate
                         < renderedOutputOverflowCount state rendered then
-                      candidate
+                      pure candidate
                     else
-                      rendered
+                      pure rendered
                   else
-                    rendered
-              | none => rendered
+                    pure rendered
+              | none => pure rendered
             renderFlowChildren rendered flow (index + 1)
               (renderedTreeIsMultiline before rendered child)
           match flow.stateForForcedNestedChild? state index child breakAfterPreviousChild
@@ -3164,18 +3314,20 @@ mutual
               if segmentHasRuleSourceBreaks state.source childContext childSegment
                   childFacts? then
                 renderNestedAndContinue state
-              else if childFit.fits
-                      && !(keepPrefixWithChildFirstLine
-                            && (childStartsWithLineBreakingComment
-                                || (childIsDelimiterCloser
-                                    && state.pendingIndent?.isSome))) then
+              else if
+                childFit.fits
+                && !(keepPrefixWithChildFirstLine
+                      && (childStartsWithLineBreakingComment
+                          || (childIsDelimiterCloser
+                              && state.pendingIndent?.isSome))) then
                 renderFlowChildren (state.commitLayoutProbe childFit) flow (index + 1)
                   false
-              else if (if keepsPrefixWithChildFirstLine then
-                          childFirstLineFits
-                        else
-                          flow.childFirstLineFits state index childContext child)
-                      || keepPrefixWithChildFirstLine then
+              else if
+                (if keepsPrefixWithChildFirstLine then
+                    childFirstLineFits
+                  else
+                    flow.childFirstLineFits state index childContext child)
+                || keepPrefixWithChildFirstLine then
                 renderNestedAndContinue state
               else
                 let state :=
@@ -3191,9 +3343,9 @@ mutual
       (plan : LayoutPlan.Plan)
       (resolvePartialSegments : Bool := true)
       (stopAfterBrokenJoin : Bool := false)
-      : RenderState :=
+      : Rendering RenderState := do
     if plan.breakPoints.isEmpty then
-      segment.indexes.foldl
+      segment.indexes.foldlM
         (fun state index =>
           match segment.child? index with
           | some child =>
@@ -3212,7 +3364,7 @@ mutual
                 else
                   state
               renderNestedSegment state segment index child
-          | none => state)
+          | none => pure state)
         state
     else
       let entryIndentation := state.segmentIndentation
@@ -3225,16 +3377,16 @@ mutual
           { state with tailIndentation? := none }
       let renderPiece (state : RenderState) (start stop : Nat) (firstPiece : Bool)
           (preserveSuffix : Bool := false)
-          : RenderState :=
+          : Rendering RenderState := do
         let state := stateForPiece state firstPiece
-        let rendered :=
+        let rendered ←
           if !resolvePartialSegments then
             renderChildren state (segment.slice start stop)
           else if preserveSuffix then
             renderSegmentRange state segment start stop
           else
             renderSegmentRange { state with lineFitSuffixWidth := 0 } segment start stop
-        {
+        return {
           rendered with
             tailIndentation? := entryTailIndentation?
             lineFitSuffixWidth := state.lineFitSuffixWidth
@@ -3247,13 +3399,13 @@ mutual
         rendered.withRuleBreakIndent base.column base.indentation breakPoint
       let entryBrokenCount := state.brokenJoins.size
       let rec renderOrdinaryPieces (state : RenderState) (start : Nat) (firstPiece : Bool)
-          : List LineBreakRules.BreakPoint → RenderState
+          : List LineBreakRules.BreakPoint → Rendering RenderState
         | [] => renderPiece state start segment.stop firstPiece true
-        | breakPoint :: rest =>
-            let rendered := renderPiece state start breakPoint.index firstPiece
+        | breakPoint :: rest => do
+            let rendered ← renderPiece state start breakPoint.index firstPiece
             let rest := rest.dropWhile fun next => next.index == breakPoint.index
             if stopAfterBrokenJoin && rendered.brokenJoins.size > entryBrokenCount then
-              rendered
+              return rendered
             else
               renderOrdinaryPieces (stateAfterBreak rendered breakPoint)
                 breakPoint.index false rest
@@ -3262,8 +3414,8 @@ mutual
           (sequenceKind : LineBreakRules.CommandSequenceKind)
           (previousKind? : Option LineBreakRules.CommandKind)
           (previousMultiline : Bool)
-          : List LineBreakRules.BreakPoint → RenderState
-        | breaks =>
+          : List LineBreakRules.BreakPoint → Rendering RenderState
+        | breaks => do
             let stop := breaks.head?.map (·.index) |>.getD segment.stop
             let finalPiece := breaks.isEmpty
             let currentTree? := segmentRangeFirstTree? segment start stop
@@ -3278,7 +3430,7 @@ mutual
               match boundaryPlan with
               | .fixed spacing => { state with pendingCommandBoundary? := some spacing }
               | .preserve | .blankLineIfMultiline => state
-            let rendered := renderPiece pieceState start stop firstPiece finalPiece
+            let rendered ← renderPiece pieceState start stop firstPiece finalPiece
             let currentMultiline :=
               match currentTree? with
               | some tree => renderedTreeIsMultiline pieceState rendered tree
@@ -3289,7 +3441,7 @@ mutual
                   state.ensureBlankCommandBoundaryBeforeRenderedTree rendered tree
               | _, _, _ => rendered
             match breaks with
-            | [] => rendered
+            | [] => return rendered
             | breakPoint :: rest =>
                 let rest := rest.dropWhile fun next => next.index == breakPoint.index
                 renderCommandPieces (stateAfterBreak rendered breakPoint)
@@ -3301,6 +3453,99 @@ mutual
       | none => renderOrdinaryPieces state segment.start true plan.breakPoints
 
 end
+
+end Rendering
+
+/-! Standalone rendering helpers run without a module cache. -/
+
+def renderSegment (state : RenderState) (segment : LineBreakRules.Segment)
+    (prepared? : Option LayoutPlan.Plan := none)
+    : RenderState :=
+  (Rendering.renderSegment state segment prepared?).run' {}
+
+def renderRetryOwner (state : RenderState) (segment : LineBreakRules.Segment)
+    (prepared? : Option LayoutPlan.Plan) (owner : LayoutTree.RetryOwner)
+    : RenderState :=
+  (Rendering.renderRetryOwner state segment prepared? owner).run' {}
+
+def renderSegmentCore (state : RenderState) (segment : LineBreakRules.Segment)
+    (prepared? : Option LayoutPlan.Plan := none)
+    (stopAfterBrokenJoin : Bool := false)
+    : RenderState :=
+  (Rendering.renderSegmentCore state segment prepared? stopAfterBrokenJoin).run' {}
+
+def renderSegmentByPlan (state : RenderState) (segment : LineBreakRules.Segment)
+    (plan : LayoutPlan.Plan)
+    (stopAfterBrokenJoin : Bool := false)
+    : RenderState :=
+  (Rendering.renderSegmentByPlan state segment plan stopAfterBrokenJoin).run' {}
+
+def renderRuleLayout
+    (state : RenderState) (segment : LineBreakRules.Segment)
+    (plan : LayoutPlan.Plan)
+    (stopAfterBrokenJoin : Bool := false)
+    : RenderState :=
+  (Rendering.renderRuleLayout state segment plan stopAfterBrokenJoin).run' {}
+
+def renderAfterFlatFailure
+    (state : RenderState) (segment : LineBreakRules.Segment)
+    (plan : LayoutPlan.Plan)
+    (stopAfterBrokenJoin : Bool := false)
+    : RenderState :=
+  (Rendering.renderAfterFlatFailure state segment plan stopAfterBrokenJoin).run' {}
+
+def renderUsingExistingBreaks
+    (state : RenderState) (segment : LineBreakRules.Segment)
+    (plan : LayoutPlan.Plan)
+    (stopAfterBrokenJoin : Bool := false)
+    : RenderState :=
+  (Rendering.renderUsingExistingBreaks state segment plan stopAfterBrokenJoin).run' {}
+
+def renderNestedSegment
+    (state : RenderState) (segment : LineBreakRules.Segment) (index : Nat)
+    (child : SyntaxTree.Tree) (suffixStop? : Option Nat := none)
+    (keepLeadingCommentWithPrefix : Bool := false)
+    : RenderState :=
+  (Rendering.renderNestedSegment state segment index child suffixStop?
+    keepLeadingCommentWithPrefix).run'
+    {}
+
+def renderChildren (state : RenderState) (segment : LineBreakRules.Segment)
+    : RenderState :=
+  (Rendering.renderChildren state segment).run' {}
+
+def renderSegmentRange
+    (state : RenderState) (segment : LineBreakRules.Segment)
+    (start stop : Nat)
+    : RenderState :=
+  (Rendering.renderSegmentRange state segment start stop).run' {}
+
+def renderFlowSegmentWithSourceBreaks
+    (entry : RenderState) (segment : LineBreakRules.Segment) (breaks : List SourceBreak)
+    : SourceBreakAttempt :=
+  (Rendering.renderFlowSegmentWithSourceBreaks entry segment breaks).run' {}
+
+def renderFlowSegment
+    (state : RenderState) (segment : LineBreakRules.Segment)
+    (plan : LayoutPlan.Plan)
+    : RenderState :=
+  (Rendering.renderFlowSegment state segment plan).run' {}
+
+def renderFlowChildren
+    (state : RenderState) (flow : FlowRenderContext) (index : Nat)
+    (breakAfterPreviousChild : Bool)
+    : RenderState :=
+  (Rendering.renderFlowChildren state flow index breakAfterPreviousChild).run' {}
+
+def renderBalancedSegment
+    (state : RenderState) (segment : LineBreakRules.Segment)
+    (plan : LayoutPlan.Plan)
+    (resolvePartialSegments : Bool := true)
+    (stopAfterBrokenJoin : Bool := false)
+    : RenderState :=
+  (Rendering.renderBalancedSegment state segment plan resolvePartialSegments
+    stopAfterBrokenJoin).run'
+    {}
 
 def RenderState.finalTrivia (state : RenderState) : String :=
   match state.lastToken? with
@@ -3333,7 +3578,7 @@ private def renderModuleState (moduleTree : SyntaxTree.Module) (options : Option
       : RenderState :=
     let layoutFacts? := some (TreeLayoutFacts.ofPrepared moduleTree.source view)
     let state :=
-      renderSegment
+      (Rendering.renderSegment
         {
           options,
           source := moduleTree.source,
@@ -3342,7 +3587,8 @@ private def renderModuleState (moduleTree : SyntaxTree.Module) (options : Option
           guardedJoins := view.guardedJoins
           trace := { enabled := trace }
         }
-        (TreeLayoutFacts.segmentOfTree view.tree layoutFacts?)
+        (TreeLayoutFacts.segmentOfTree view.tree layoutFacts?)).run'
+        { enabled := !trace && initial.guardedJoins.isEmpty }
     if state.brokenJoins.isEmpty then
       state
     else

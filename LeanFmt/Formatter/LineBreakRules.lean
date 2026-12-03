@@ -16,7 +16,7 @@ inductive LiteralShape where
   | ordinary
   | nestedCollectionEntry (valueIndex : Nat)
   | stringKeyedCollectionApplication
-deriving Repr
+deriving BEq, Hashable, Repr
 
 structure Segment where
   parent : SyntaxTree.Tree
@@ -37,13 +37,13 @@ deriving Repr
 structure BreakPoint where
   index : Nat
   indentLevels : Nat := 0
-deriving BEq, Repr
+deriving BEq, Hashable, Repr
 
 inductive StartAlignment where
   | none
   | preferred
   | required
-deriving BEq, Repr
+deriving BEq, Hashable, Repr
 
 -----------------------------------------------------------------------------------------
 -- RuleContext utilities
