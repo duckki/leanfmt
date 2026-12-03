@@ -724,21 +724,19 @@ def overflowContainedInUnbreakableLineHead
     (occurrence : OverflowOccurrence) (lineWidth : Nat)
     : Bool :=
   let lineStart := formattedMap.fileMap.lineStart occurrence.line
-  let contentStart :=
-    positionAfter lineStart
-      (occurrence.text.takeWhile SpaceRules.isHorizontalWhitespace).toString
-  let contentIndentation :=
-    (occurrence.text.takeWhile SpaceRules.isHorizontalWhitespace).toString.length
+  let indentation :=
+    (occurrence.text.takeWhile SpaceRules.isHorizontalWhitespace).toString
+  let contentStart := positionAfter lineStart indentation
   let overflowStart := positionAfter lineStart (occurrence.text.take lineWidth).toString
   let contentStop := positionAfter lineStart occurrence.text.trimAsciiEnd.toString
-  atomicSpans.any
-    (fun span =>
-      span.start == contentStart
-      && spanWithLineEndersCovers formattedTokens overflowStart contentStop span)
+  let lineHeadCoversOverflow (span : SyntaxTree.Span) :=
+    span.start == contentStart
+    && spanWithLineEndersCovers formattedTokens overflowStart contentStop span
+  atomicSpans.any lineHeadCoversOverflow
   || match formattedTokens.filter (tokenIntersects overflowStart contentStop) with
       | [token] =>
           contentStop <= token.span.stop
-          && (contentIndentation + token.lexeme.length > lineWidth
+          && (indentation.length + token.lexeme.length > lineWidth
               || (let leading :=
                     SyntaxTree.sourceText formattedMap.source contentStart
                       token.span.start
@@ -749,7 +747,10 @@ def overflowContainedInUnbreakableLineHead
                       || char == '{'
                       || char == '⟨'
                       || char == '⟪'))
-      | _ => false
+      | token :: _ =>
+          indentation.length + token.lexeme.length > lineWidth
+          && lineHeadCoversOverflow token.span
+      | [] => false
 
 def sourceCommentLineTexts (moduleTree : SyntaxTree.Module) : List String :=
   (preservationFragments moduleTree).flatMap

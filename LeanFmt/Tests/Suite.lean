@@ -15972,6 +15972,29 @@ def assertFormattingExceptionChecks (env : Lean.Environment) : IO Unit := do
       "atomic-close-comma-overflow.lean"
   assertTrue "atomic token, closing delimiter, and comma overflow is exempt"
     (Formatter.Diagnostics.overflowOccurrences atomicCloseCommaModule).isEmpty
+  let stringLiteral := "\"" ++ String.ofList (List.replicate 82 'x') ++ "\""
+  let indentedStringSource ←
+    SyntaxTree.parseModuleStringWithEnv env
+      ("def message := (\n  f\n    " ++ stringLiteral ++ "\n)\n")
+      "indented-string-source.lean"
+  let stringLayoutReportsOverflow (body : String) : IO Bool := do
+    let formatted ←
+      SyntaxTree.parseModuleStringWithEnv env ("def message := (\n" ++ body)
+        "indented-string-output.lean"
+    pure
+    <| (Formatter.Diagnostics.formattingSafetyExceptions indentedStringSource
+          formatted { lineWidth := 90 }).any
+        fun
+        | .lineOverflow _ => true
+        | _ => false
+  assertTrue "an already-overflowing string may retain a tight closing delimiter"
+    (!(← stringLayoutReportsOverflow ("  f\n        " ++ stringLiteral ++ ")\n")))
+  assertTrue "a closer that causes overflow remains actionable"
+    (← stringLayoutReportsOverflow ("  f\n      " ++ stringLiteral ++ ")\n"))
+  assertTrue "a movable prefix before an overflowing string remains actionable"
+    (← stringLayoutReportsOverflow ("        f " ++ stringLiteral ++ ")\n"))
+  assertTrue "a spaced closer after an overflowing string remains actionable"
+    (← stringLayoutReportsOverflow ("  f\n        " ++ stringLiteral ++ " )\n"))
   let lineCommentOverflow :=
     "def comment := 0 -- "
     ++ String.ofList (List.replicate Formatter.maxLineWidth 'x')
