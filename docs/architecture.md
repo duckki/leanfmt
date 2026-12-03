@@ -144,11 +144,27 @@ Formatting a file follows this pipeline:
    observing pending declarations. A `set_option ... in ...` or `open ... in ...`
    wrapper can be postponed when its body can be postponed, including nested
    wrappers and ordinary mutual blocks. Lean's parser already applies the temporary
-   option or open declaration while parsing that body. Standalone opens still need
-   complete preceding state.
+   option or open declaration while parsing that body.
    The wrapper macro, option/open handler, and generated section/end/local-scope
    handlers must retain their audited implementations; otherwise it uses full
    replay. The temporary scope has no persistent parser effect.
+
+   `LeanFmt/ParserEffects/Open.lean` owns the standalone `open` guard.
+   `SyntaxTree` records deferred commands in the guard and owns the replay
+   checkpoint. The guard permits the quiet scope update when resolution is
+   independent of deferred declarations. It bounds the pending names and
+   namespaces using ordinary named declarations, including those inside
+   audited option wrappers. It checks the current namespace and existing opens,
+   including earlier names in the same `open` command. An explicit member must
+   already exist or resolve to a unique existing export alias without a possible
+   competing deferred name. Inline metaprogramming, non-toolchain term and tactic
+   handlers, custom macros, and unrecognized pending commands keep full replay
+   available. Unsupported open forms and unresolved references also replay.
+   Successful quiet opens use Lean's own elaborator to update scope and activate
+   notation. While declarations remain deferred, the fully elaborated checkpoint
+   stays before them so that a later frontend command can still observe the
+   complete prefix.
+
    An explicit `leanfmt_parser_neutral` annotation can also postpone an active command
    elaborator or macro handler. This is a trusted implementation contract: the handler
    must not change grammar, token tables, or persistent parser scopes. Generated

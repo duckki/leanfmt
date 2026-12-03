@@ -46,4 +46,8 @@ initialize registerBuiltinAttribute {
       | .error message => throwError message
 }
 
+def commandHandlers (env : Environment) (kind : SyntaxNodeKind) : List Name :=
+  (Elab.Command.commandElabAttribute.getEntries env kind).map (·.declName)
+  ++ (Elab.macroAttribute.getEntries env kind).map (·.declName)
+
 end LeanFmt.ParserEffects

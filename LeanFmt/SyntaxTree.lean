@@ -1,6 +1,6 @@
 import LeanFmt.LeanEnvironment
 import LeanFmt.ParserLayout
-import LeanFmt.ParserEffects
+import LeanFmt.ParserEffects.Open
 
 namespace LeanFmt
 namespace SyntaxTree
@@ -4506,9 +4506,7 @@ partial def syntaxHasElaborationHooks (env : Environment) : Syntax → Bool
       || children.any (syntaxHasElaborationHooks env)
   | _ => false
 
-def commandHandlers (env : Environment) (kind : SyntaxNodeKind) : List Name :=
-  (Elab.Command.commandElabAttribute.getEntries env kind).map (·.declName)
-  ++ (Elab.macroAttribute.getEntries env kind).map (·.declName)
+export ParserEffects (commandHandlers)
 
 def commandKindParseAction (env : Environment) (kind : SyntaxNodeKind)
     : CommandParseAction :=
@@ -4676,6 +4674,7 @@ structure ModuleParseState where
   commandState : Elab.Command.State
   commands : Array Syntax := #[]
   letBodyParserFacts : Array LetBodyParserFact := #[]
+  openGuard : ParserEffects.OpenGuard := default
 deriving Nonempty
 
 def ModuleParseState.recordCommand
@@ -4683,12 +4682,13 @@ def ModuleParseState.recordCommand
     (parserState : Parser.ModuleParserState) (commandState : Elab.Command.State)
     : ModuleParseState :=
   {
-    parserState
-    commandState
-    commands := parsed.commands.push command
-    letBodyParserFacts :=
-      collectLetBodyParserFacts source (parserModuleContext parsed.commandState) command
-        parsed.letBodyParserFacts
+    parsed with
+      parserState
+      commandState
+      commands := parsed.commands.push command
+      letBodyParserFacts :=
+        collectLetBodyParserFacts source (parserModuleContext parsed.commandState) command
+          parsed.letBodyParserFacts
   }
 
 partial def replayModulePrefix
@@ -4733,10 +4733,18 @@ partial def parseModuleCommandsQuiet
     (inputContext : Parser.InputContext) (parsed : ModuleParseState)
     (updateParserState : Bool) (checkpoint : ModuleParseState)
     : IO ModuleParseState := do
+  let context := parserModuleContext parsed.commandState
   let (command, parserState, messages) :=
-    Parser.parseCommand inputContext (parserModuleContext parsed.commandState)
-      parsed.parserState {}
+    Parser.parseCommand inputContext context parsed.parserState {}
   let action := commandParseAction parsed.commandState.env command
+  let action :=
+    if updateParserState
+        && action == .frontend
+        && !messages.hasErrors
+        && parsed.openGuard.canElaborate context command then
+      .scope
+    else
+      action
   if updateParserState
       && !messages.hasErrors
       && !Parser.isTerminalCommand command
@@ -4761,6 +4769,14 @@ partial def parseModuleCommandsQuiet
     if Parser.isTerminalCommand command then
       return { parsed with parserState, commandState }
     let wasCheckpoint := parsed.parserState.pos == checkpoint.parserState.pos
+    let parsed :=
+      if updateParserState && action == .postpone then
+        {
+          parsed with
+            openGuard := parsed.openGuard.recordDeferred parsed.commandState command
+        }
+      else
+        parsed
     let parsed :=
       parsed.recordCommand inputContext.inputString command parserState commandState
     let checkpoint :=

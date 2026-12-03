@@ -20683,6 +20683,93 @@ def assertOptionScopeDoesNotReplayDeclarations (env : Lean.Environment) : IO Uni
   assertEq "option scope formatting is idempotent" result.formatted
     (← Formatter.formatSourceWithEnv env result.formatted fileName)
 
+def assertGuardedStandaloneOpens (env : Lean.Environment) : IO Unit := do
+  let stable :=
+    "namespace OpenTarget\n"
+    ++ "def member : Nat := 2\n"
+    ++ "def exportedMember : Nat := 6\n"
+    ++ "namespace Child\nscoped notation \"openChild%\" => (3 : Nat)\nend Child\n"
+    ++ "namespace ScopedOnly\nscoped notation \"openScoped%\" => (4 : Nat)\nend ScopedOnly\n"
+    ++ "end OpenTarget\n"
+    ++ "namespace OpenAliases\nexport OpenTarget (exportedMember)\nend OpenAliases\n"
+    ++ "namespace GuardedOpenClient\n"
+    ++ "set_option maxRecDepth 2048 in\ndef Unrelated.pending : Nat := 5\n"
+    ++ "open OpenTarget Child\n"
+    ++ "open scoped OpenTarget.ScopedOnly\n"
+    ++ "open OpenTarget (member)\n"
+    ++ "open OpenAliases (exportedMember)\n"
+    ++ "def observed : Nat := member + exportedMember + openChild% + openScoped%\n"
+    ++ "end GuardedOpenClient\n"
+  let shadowing :=
+    "def probeChoice : Nat := 7\n"
+    ++ "namespace OpenResolutionProbe\n"
+    ++ "scoped notation \"probeChoice\" => (9 : Nat)\n"
+    ++ "end OpenResolutionProbe\n"
+    ++ "namespace OpenShadowingClient\n"
+    ++ "def OpenResolutionProbe.deferred : Nat := 0\n"
+    ++ "open OpenResolutionProbe\n"
+    ++ "def observed : Nat := probeChoice\n"
+    ++ "example : observed = 7 := rfl\n"
+    ++ "end OpenShadowingClient\n"
+  let deferredMember :=
+    "namespace OpenDeferredMembers\n"
+    ++ "def pendingMember : Nat := 4\n"
+    ++ "end OpenDeferredMembers\n"
+    ++ "open OpenDeferredMembers (pendingMember)\n"
+    ++ "def observed : Nat := pendingMember\n"
+  let shadowedAlias :=
+    "namespace OpenAliasSource\ndef member : Nat := 2\nend OpenAliasSource\n"
+    ++ "namespace OpenAliasTarget\nexport OpenAliasSource (member)\nend OpenAliasTarget\n"
+    ++ "def OpenAliasTarget.member : Nat := 4\n"
+    ++ "open OpenAliasTarget (member)\n"
+    ++ "def observed : Nat := member\n"
+    ++ "example : observed = 4 := rfl\n"
+  let customElaborator :=
+    "open Lean\n"
+    ++ "def importedOpenChoice : Nat := 7\n"
+    ++ "namespace OpenElaboratorTarget\n"
+    ++ "scoped notation \"importedOpenChoice\" => (9 : Nat)\n"
+    ++ "end OpenElaboratorTarget\n"
+    ++ "elab \"guardedOpenNat\" : term => do\n"
+    ++ "  modifyEnv fun env => env.registerNamespace `OpenElaboratorClient.OpenElaboratorTarget\n"
+    ++ "  return mkConst `Nat\n"
+    ++ "namespace OpenElaboratorClient\n"
+    ++ "def pending : guardedOpenNat := 0\n"
+    ++ "open OpenElaboratorTarget\n"
+    ++ "def observed : Nat := importedOpenChoice\n"
+    ++ "example : observed = 7 := rfl\n"
+    ++ "end OpenElaboratorClient\n"
+  let observer :=
+    "open Lean Elab Command\n"
+    ++ "run_cmd do\n"
+    ++ "  unless (← getEnv).contains `GuardedOpenClient.Unrelated.pending do\n"
+    ++ "    throwError \"missing deferred declaration\"\n"
+  for (source, name, replayed)
+      in [
+        (stable, `GuardedOpenClient.Unrelated.pending, false),
+        (shadowing, `OpenShadowingClient.OpenResolutionProbe.deferred, true),
+        (deferredMember, `OpenDeferredMembers.pendingMember, true),
+        (shadowedAlias, `OpenAliasTarget.member, true),
+        (customElaborator, `OpenElaboratorClient.pending, true),
+        (stable ++ observer, `GuardedOpenClient.Unrelated.pending, true)
+      ] do
+    let fileName := "guarded-standalone-open.lean"
+    assertFrontendElaborates env source fileName
+    let input := Lean.Parser.mkInputContext source fileName
+    let (_, parserState, _) ← Lean.Parser.parseHeader input
+    let initial : SyntaxTree.ModuleParseState :=
+      { parserState, commandState := Lean.Elab.Command.mkState env }
+    let parsed ← SyntaxTree.parseModuleCommandsQuiet input initial true initial
+    let reference ← SyntaxTree.replayModulePrefix input initial source.rawEndPos
+    assertTrue s!"guarded open replays {name} only when needed"
+      (parsed.commandState.env.contains name == replayed)
+    assertTrue s!"guarded open preserves full frontend syntax for {name}"
+      (Formatter.Diagnostics.syntaxSignature (Lean.mkListNode parsed.commands)
+        == Formatter.Diagnostics.syntaxSignature (Lean.mkListNode reference.commands))
+    let result ← Formatter.formatSourceWithEnvDetailed env source fileName
+    assertTrue "guarded open formatting does not fall back" (!result.fellBack)
+    assertFrontendElaborates env result.formatted fileName
+
 def assertMutualParserReplayIsDeferred (env : Lean.Environment) : IO Unit := do
   let source :=
     "namespace DeferredMutual\n"
@@ -24095,6 +24182,7 @@ def runCliAndArchitectureTests (env projectSyntaxEnv : Lean.Environment) : IO Un
   assertParserDeferralRejectsOverriddenMetadata env
   assertParserCommandsObserveCompletePrefix env
   assertOptionScopeDoesNotReplayDeclarations env
+  assertGuardedStandaloneOpens env
   assertMutualParserReplayIsDeferred env
   assertMutualParserReplayRejectsCustomHandlers env
   assertParserCommandsObserveOnlyPrecedingState env
