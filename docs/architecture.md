@@ -1214,6 +1214,11 @@ layouts stop at the first retained source break, since that selects all rule bre
 only flow candidates calculate the individual retained-break indentations. Both paths
 use the same eligibility predicate, including prefix attachment policy.
 
+A refutable `do` binding's trailing statement sequence starts a separate layout at
+an accepted source break. The renderer checks whether the binding and fallback fit
+before rendering the continuation, so overflow in a later statement cannot cause
+the binding to retry the rest of the block.
+
 ASCII line-ending and comment-marker prechecks use Lean's byte-array search. ASCII
 bytes cannot occur inside multibyte UTF-8 characters; this changes only the search
 implementation, not character-width measurement or comment classification. Line-ending

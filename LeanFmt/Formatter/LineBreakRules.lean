@@ -2489,6 +2489,11 @@ def childIsNodeKind (segment : Segment) (index : Nat) (kind : SyntaxTree.NodeKin
 def doFallbackClauseIndex? (segment : Segment) : Option Nat :=
   segment.indexes.find? fun index => childIsNodeKind segment index .doFallbackClause
 
+/-- A trailing statement sequence whose width does not determine the binding's layout. -/
+def flowContinuationIndex? (segment : Segment) : Option Nat :=
+  let index := segment.stop - 1
+  if childIsNodeKind segment index .doFallbackContinuation then some index else none
+
 def doFallbackClauseBodyRequiresBreak (segment : Segment) (index : Nat) : Bool :=
   match segment.child? index with
   | some (.node .doFallbackClause children) =>

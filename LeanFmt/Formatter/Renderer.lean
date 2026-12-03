@@ -1794,6 +1794,12 @@ structure SourceBreakLayout where
   segment : LineBreakRules.Segment
   breaks : List SourceBreak
 
+inductive SourceBreakAttempt where
+  | invalid
+  | overflow
+  | accepted (rendered : RenderState)
+deriving Nonempty
+
 def SourceBreakLayout.breakAt? (layout : SourceBreakLayout) (index : Nat)
     : Option SourceBreak :=
   layout.breaks.find? fun sourceBreak => sourceBreak.index == index
@@ -2597,10 +2603,9 @@ mutual
       match sourceBreaksForRule? state segment plan with
       | none => fallback ()
       | some sourceBreaks =>
-          match renderFlowSegmentWithSourceBreaks? state segment sourceBreaks with
-          | some candidate =>
-              if renderedCandidateFits state candidate then candidate else fallback ()
-          | none => fallback ()
+          match renderFlowSegmentWithSourceBreaks state segment sourceBreaks with
+          | .accepted candidate => candidate
+          | .invalid | .overflow => fallback ()
 
   partial def renderUsingExistingBreaks
       (state : RenderState) (segment : LineBreakRules.Segment)
@@ -2626,13 +2631,10 @@ mutual
     else
       match sourceBreaksForRule? state segment plan with
       | some sourceBreaks =>
-          match renderFlowSegmentWithSourceBreaks? state segment sourceBreaks with
-          | some rendered =>
-              if renderedCandidateFits state rendered then
-                rendered
-              else
-                renderRuleLayout state segment plan stopAfterBrokenJoin
-          | none =>
+          match renderFlowSegmentWithSourceBreaks state segment sourceBreaks with
+          | .accepted rendered => rendered
+          | .overflow => renderRuleLayout state segment plan stopAfterBrokenJoin
+          | .invalid =>
               if segmentContainsMultilineOriginalEmission state.source segment
                   state.layoutFacts? then
                 renderRuleLayout state segment plan stopAfterBrokenJoin
@@ -2975,32 +2977,42 @@ mutual
     else
       renderSegment state (segment.slice start stop)
 
-  partial def renderFlowSegmentWithSourceBreaks?
-      (state : RenderState) (segment : LineBreakRules.Segment) (breaks : List SourceBreak)
-      : Option RenderState :=
+  partial def renderFlowSegmentWithSourceBreaks
+      (entry : RenderState) (segment : LineBreakRules.Segment) (breaks : List SourceBreak)
+      : SourceBreakAttempt :=
     let layout : SourceBreakLayout := { segment, breaks }
-    let rec loop (state : RenderState) (index : Nat) : Option RenderState :=
+    let continuationIndex? := LineBreakRules.flowContinuationIndex? segment
+    let rec loop (state : RenderState) (index : Nat) : SourceBreakAttempt :=
       if index < segment.stop then
         match segment.child? index with
         | none => loop state (index + 1)
         | some child =>
-            let state :=
-              match layout.breakAt? index with
+            let sourceBreak? := layout.breakAt? index
+            let before :=
+              match sourceBreak? with
               | some sourceBreak =>
                   state.withPendingIndent sourceBreak.indent
               | none => state
-            let before := state
-            let rendered :=
-              renderNestedSegment state segment index child
+            let renderChild (_ : Unit) :=
+              renderNestedSegment before segment index child
                 (some (layout.nextBreakIndex index))
-            if renderedTreeIsMultiline before rendered child
-                && (layout.breakAt? index).isNone then
-              none
+            if continuationIndex? == some index && sourceBreak?.isSome then
+              -- The retained break separates the continuation from this fit decision.
+              if renderedCandidateFits entry state.withoutLineFitSuffix then
+                .accepted (renderChild ())
+              else
+                .overflow
             else
-              loop rendered (index + 1)
+              let rendered := renderChild ()
+              if sourceBreak?.isNone && renderedTreeIsMultiline before rendered child then
+                .invalid
+              else
+                loop rendered (index + 1)
+      else if renderedCandidateFits entry state then
+        .accepted state
       else
-        some state
-    loop state segment.start
+        .overflow
+    loop entry segment.start
 
   partial def renderFlowSegment
       (state : RenderState) (segment : LineBreakRules.Segment)

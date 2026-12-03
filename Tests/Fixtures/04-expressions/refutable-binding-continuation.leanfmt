@@ -1,0 +1,18 @@
+def readValues (first second : Option Nat) : IO Unit := do
+  let some a := first
+  | pure ()
+  let some b ← pure second
+  | pure ()
+  IO.println "The reported value comes from the first and second inputs only when both optional inputs are present."
+  IO.println (a + b)
+-----------------------------------------------------------------------------------------
+-- leanfmt: expected output below (DO NOT EDIT)
+-----------------------------------------------------------------------------------------
+def readValues (first second : Option Nat) : IO Unit := do
+  let some a := first
+  | pure ()
+  let some b ← pure second
+  | pure ()
+  IO.println
+    "The reported value comes from the first and second inputs only when both optional inputs are present."
+  IO.println (a + b)
