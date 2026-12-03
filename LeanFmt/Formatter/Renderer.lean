@@ -121,11 +121,12 @@ def treeFirstSourceLineWidth? (source : String) (tree : SyntaxTree.Tree)
   <| (firstLineAppendWidth
         (SyntaxTree.sourceText source first.span.start last.span.stop)).1
 
-/-- Cached source-layout facts. This mirrors the immutable syntax tree so speculative
+/-- Cached layout facts. This mirrors the immutable syntax tree so speculative
 rendering can reuse classification results without moving syntax policy into the renderer. -/
 structure TreeLayoutSummary where
   retryOwner? : Option LayoutTree.RetryOwner := none
   originalPlan? : Option OriginalTree.IslandPlan := none
+  literalShape : LineBreakRules.LiteralShape := .ordinary
   startsWithOriginalEmission : Bool := false
   startsWithRetainedOriginalBoundary : Bool := false
   startsWithUnbreakableOriginalFirstLine : Bool := false
@@ -154,6 +155,12 @@ def summary : TreeLayoutFacts → TreeLayoutSummary
 
 def child? : TreeLayoutFacts → Nat → Option TreeLayoutFacts
   | .node _ children, index => children[index]?
+
+def segmentOfTree (tree : SyntaxTree.Tree) (facts? : Option TreeLayoutFacts)
+    : LineBreakRules.Segment :=
+  match facts? with
+  | some facts => LineBreakRules.Segment.ofTree tree facts.summary.literalShape
+  | none => LineBreakRules.Segment.ofTree tree
 
 private structure BoundaryFold where
   firstSourceToken? : Option SyntaxTree.Token := none
@@ -299,6 +306,7 @@ partial def ofTree (source : String) (tree : SyntaxTree.Tree)
         .node
           (resolveSummary source
             {
+              literalShape := LineBreakRules.classifyLiteralShape tree
               containsCommentForcedBreak := boundaries.containsCommentForcedBreak
               containsLineCommentForcedBreak := boundaries.containsLineCommentForcedBreak
               firstToken?
@@ -1356,7 +1364,7 @@ partial def renderWithoutRuleBreaks
                           context := parentContext.push segment index
                           layoutFacts? := childFacts?
                       }
-                      (LineBreakRules.Segment.ofTree child)
+                      (TreeLayoutFacts.segmentOfTree child childFacts?)
               scope.restore rendered
           | none => state)
         state
@@ -1413,7 +1421,7 @@ private partial def probeLayoutWithoutRuleBreaksCore?
                             context := parentContext.push segment index
                             layoutFacts? := childFacts?
                         }
-                        (LineBreakRules.Segment.ofTree child) checkWidth
+                        (TreeLayoutFacts.segmentOfTree child childFacts?) checkWidth
                 let rendered? := renderChild state
                 -- Retry only the body at its retained boundary; the prefix already fits.
                 let retryState? :=
@@ -1625,7 +1633,7 @@ partial def measureSuffixOfTree
       if (originalPlanForTree state.whitespaceState.source tree facts?).isSome then
         state.emitOriginalFirstLine tree
       else
-        let segment := LineBreakRules.Segment.ofTree tree
+        let segment := TreeLayoutFacts.segmentOfTree tree facts?
         let plan := LayoutPlan.resolve context segment
         segment.indexes.foldl
           (fun (state, stopped) index =>
@@ -1690,7 +1698,7 @@ partial def renderFirstLineOfTree (state : RenderState) (tree : SyntaxTree.Tree)
       if (originalPlanForTree state.source tree state.layoutFacts?).isSome then
         state.firstLineOfOriginalTree tree
       else
-        let segment := LineBreakRules.Segment.ofTree tree
+        let segment := TreeLayoutFacts.segmentOfTree tree state.layoutFacts?
         segment.indexes.foldl
           (fun (state, stopped) index =>
             if stopped then
@@ -1925,6 +1933,7 @@ def segmentHasAllowedSourceBreaks
 partial def segmentHasRuleSourceBreaks
     (source : String) (context : LineBreakRules.RuleContext)
     (segment : LineBreakRules.Segment)
+    (facts? : Option TreeLayoutFacts := none)
     : Bool :=
   match segment.parent with
   | .missing => false
@@ -1939,9 +1948,9 @@ partial def segmentHasRuleSourceBreaks
               match segment.child? index with
               | none => false
               | some child =>
-                  let childSegment := LineBreakRules.Segment.ofTree child
+                  let childFacts? := facts? >>= (·.child? index)
                   segmentHasRuleSourceBreaks source (context.push segment index)
-                    childSegment
+                    (TreeLayoutFacts.segmentOfTree child childFacts?) childFacts?
                   || loop rest
         loop segment.indexes
 
@@ -1969,9 +1978,9 @@ partial def segmentAllowsLayoutWithoutRuleBreaks
           else
             match segment.singleChild? with
             | some (index, child) =>
+                let childFacts? := facts? >>= (·.child? index)
                 segmentAllowsLayoutWithoutRuleBreaks source (context.push segment index)
-                  (LineBreakRules.Segment.ofTree child) true
-                  (facts? >>= (·.child? index))
+                  (TreeLayoutFacts.segmentOfTree child childFacts?) true childFacts?
             | none =>
                 if respectSourceBreaks
                     && segmentHasAllowedSourceBreaks source context segment then
@@ -1983,10 +1992,11 @@ partial def segmentAllowsLayoutWithoutRuleBreaks
                         match segment.child? index with
                         | none => true
                         | some child =>
+                            let childFacts? := facts? >>= (·.child? index)
                             segmentAllowsLayoutWithoutRuleBreaks source
                               (context.push segment index)
-                              (LineBreakRules.Segment.ofTree child) true
-                              (facts? >>= (·.child? index))
+                              (TreeLayoutFacts.segmentOfTree child childFacts?) true
+                              childFacts?
                             && loop rest
                   loop segment.indexes
 
@@ -2206,7 +2216,7 @@ def FlowRenderContext.childFirstLineFits
         context
         layoutFacts? := state.layoutFacts? >>= fun facts => facts.child? index
     }
-  let segment := LineBreakRules.Segment.ofTree child
+  let segment := TreeLayoutFacts.segmentOfTree child probe.layoutFacts?
   let probe := probe.withChildPlacement segment (LayoutPlan.resolve context segment)
   let (rendered, _) := renderFirstLineOfTree probe child
   !outputIntroducedLineBreak probe rendered
@@ -2217,7 +2227,8 @@ def FlowRenderContext.childLeadingOwnedPieceFits
     (flow : FlowRenderContext) (state : RenderState) (index : Nat)
     (context : LineBreakRules.RuleContext) (child : SyntaxTree.Tree)
     : Bool :=
-  let segment := LineBreakRules.Segment.ofTree child
+  let childFacts? := state.layoutFacts? >>= (·.child? index)
+  let segment := TreeLayoutFacts.segmentOfTree child childFacts?
   let plan := LayoutPlan.resolve context segment
   match plan.breakPoints.head? with
   | some breakPoint =>
@@ -2226,7 +2237,7 @@ def FlowRenderContext.childLeadingOwnedPieceFits
           {
             flow.stateForChildFit state index child with
               context
-              layoutFacts? := state.layoutFacts? >>= fun facts => facts.child? index
+              layoutFacts? := childFacts?
               lineFitSuffixWidth := 0
           }
         (measureLayout (probe.withChildPlacement segment plan)
@@ -2408,16 +2419,16 @@ mutual
           TreeLayoutFacts.cacheOfTree state.source segment.parent owner.boundaries
         else
           state.retryFacts
+      let layoutFacts? := some (TreeLayoutFacts.ofPrepared state.source view retryFacts)
       let rendered :=
         renderSegment
           {
             state with
-              layoutFacts? :=
-                some (TreeLayoutFacts.ofPrepared state.source view retryFacts)
+              layoutFacts?
               retryFacts
               guardedJoins := state.guardedJoins.filter fun key => !broken.contains key
           }
-          (LineBreakRules.Segment.ofTree view.tree)
+          (TreeLayoutFacts.segmentOfTree view.tree layoutFacts?)
       {
         rendered with
           guardedJoins := state.guardedJoins,
@@ -2638,7 +2649,7 @@ mutual
     let originalPlan? := originalPlanForTree state.source child childLayoutFacts?
     let emitOriginal := originalPlan?.isSome
     let childContext := state.context.push segment index
-    let childSegment := LineBreakRules.Segment.ofTree child
+    let childSegment := TreeLayoutFacts.segmentOfTree child childLayoutFacts?
     let childPlan := LayoutPlan.resolve childContext childSegment
     let childBreakPoints :=
       if emitOriginal then
@@ -3057,7 +3068,8 @@ mutual
               }
             else
               state
-          let childSegment := LineBreakRules.Segment.ofTree child
+          let childFacts? := state.layoutFacts? >>= (·.child? index)
+          let childSegment := TreeLayoutFacts.segmentOfTree child childFacts?
           let childContext := state.context.push flow.segment index
           let keepsPrefixWithChildFirstLine :=
             flow.plan.keepsPrefixWithChildFirstLine index
@@ -3087,8 +3099,7 @@ mutual
               flow.measureChild state index childContext childSegment
                 (index == flow.segment.start)⟩
           let childStartsWithUnbreakableOriginalFirstLine :=
-            (state.layoutFacts? >>= (·.child? index)).any
-              (·.summary.startsWithUnbreakableOriginalFirstLine)
+            childFacts?.any (·.summary.startsWithUnbreakableOriginalFirstLine)
           let childFirstLineCannotFitAfterBreak :=
             (flow.breakAt? index).isNone
             && childStartsWithUnbreakableOriginalFirstLine
@@ -3138,7 +3149,8 @@ mutual
           | some state => renderNestedAndContinue state
           | none =>
               let childFit := childFit.get
-              if segmentHasRuleSourceBreaks state.source childContext childSegment then
+              if segmentHasRuleSourceBreaks state.source childContext childSegment
+                  childFacts? then
                 renderNestedAndContinue state
               else if childFit.fits
                       && !(keepPrefixWithChildFirstLine
@@ -3307,17 +3319,18 @@ private def renderModuleState (moduleTree : SyntaxTree.Module) (options : Option
   let rec render (remaining : Nat) (view : LayoutTree.Prepared)
       (disabled : Std.HashSet Nat)
       : RenderState :=
+    let layoutFacts? := some (TreeLayoutFacts.ofPrepared moduleTree.source view)
     let state :=
       renderSegment
         {
           options,
           source := moduleTree.source,
           sourceMap
-          layoutFacts? := some (TreeLayoutFacts.ofPrepared moduleTree.source view)
+          layoutFacts?
           guardedJoins := view.guardedJoins
           trace := { enabled := trace }
         }
-        (LineBreakRules.Segment.ofTree view.tree)
+        (TreeLayoutFacts.segmentOfTree view.tree layoutFacts?)
     if state.brokenJoins.isEmpty then
       state
     else

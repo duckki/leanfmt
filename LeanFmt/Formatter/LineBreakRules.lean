@@ -10,10 +10,19 @@ open Lean
 -- Rule interface
 -----------------------------------------------------------------------------------------
 
+/-- The parent tree's literal shape, independent of the segment's range or context. -/
+inductive LiteralShape where
+  | unclassified
+  | ordinary
+  | nestedCollectionEntry (valueIndex : Nat)
+  | stringKeyedCollectionApplication
+deriving Repr
+
 structure Segment where
   parent : SyntaxTree.Tree
   start : Nat
   stop : Nat
+  literalShape : LiteralShape := .unclassified
 deriving Repr
 
 structure Frame where
@@ -74,13 +83,14 @@ def singleChild? (segment : Segment) : Option (Nat × SyntaxTree.Tree) :=
     none
 
 def slice (segment : Segment) (start stop : Nat) : Segment :=
-  { parent := segment.parent, start, stop }
+  { segment with start, stop }
 
-def ofTree : SyntaxTree.Tree → Segment
-  | tree@(.node _ children) =>
-      { parent := tree, start := 0, stop := children.size }
-  | tree =>
-      { parent := tree, start := 0, stop := 0 }
+def ofTree (tree : SyntaxTree.Tree) (literalShape : LiteralShape := .unclassified)
+    : Segment :=
+  match tree with
+  | .node _ children =>
+      { parent := tree, start := 0, stop := children.size, literalShape }
+  | _ => { parent := tree, start := 0, stop := 0, literalShape }
 
 end Segment
 
@@ -1447,13 +1457,47 @@ private def isCollectionValue (tree : SyntaxTree.Tree) : Bool :=
     | value => value
   isListOrArrayKind (Segment.ofTree collection).rawKind?
 
-private def stringKeyedEntryValueIndex? (context : RuleContext) (segment : Segment)
-    : Option Nat := do
-  let tuple := Segment.ofTree segment.parent
+private def nestedCollectionEntryValueIndex? (tuple : Segment) : Option Nat := do
   let value ← stringKeyedTupleValueIndex? tuple
-  if isListOrArrayKind context.parentRawKind?
-      && (tuple.child? value).any isCollectionValue then
+  if (tuple.child? value).any isCollectionValue then
     some value
+  else
+    none
+
+private def hasStringKeyedCollectionArgument (argument : SyntaxTree.Tree) : Bool :=
+  let collection := Segment.ofTree argument
+  isListOrArrayKind collection.rawKind?
+  && match delimitedItemIndexes collection with
+      | first :: second :: rest =>
+          (first :: second :: rest).all
+            fun index =>
+              (collection.child? index).any
+                fun item => (stringKeyedTupleValueIndex? (Segment.ofTree item)).isSome
+      | _ => false
+
+def classifyLiteralShape (tree : SyntaxTree.Tree) : LiteralShape :=
+  match tree with
+  | .node .application #[_, argument] =>
+      if hasStringKeyedCollectionArgument argument then
+        .stringKeyedCollectionApplication
+      else
+        .ordinary
+  | _ =>
+      match nestedCollectionEntryValueIndex? (Segment.ofTree tree) with
+      | some value => .nestedCollectionEntry value
+      | none => .ordinary
+
+private def Segment.resolvedLiteralShape (segment : Segment) : LiteralShape :=
+  match segment.literalShape with
+  | .unclassified => classifyLiteralShape segment.parent
+  | shape => shape
+
+private def stringKeyedEntryValueIndex? (context : RuleContext) (segment : Segment)
+    : Option Nat :=
+  if isListOrArrayKind context.parentRawKind? then
+    match segment.resolvedLiteralShape with
+    | .nestedCollectionEntry value => some value
+    | _ => none
   else
     none
 
@@ -1997,18 +2041,8 @@ def exportBreaks (_context : RuleContext) (segment : Segment) : List BreakPoint 
 /-! ### Applications, signatures, and binders -/
 
 private def applicationHasStringKeyedCollection (segment : Segment) : Bool :=
-  match segment.parent with
-  | .node .application #[_, argument] =>
-      let collection := Segment.ofTree argument
-      isListOrArrayKind collection.rawKind?
-      && match delimitedItemIndexes collection with
-          | first :: second :: rest =>
-              (first :: second :: rest).all
-                fun index =>
-                  (collection.child? index).any
-                    fun item =>
-                      (stringKeyedTupleValueIndex? (Segment.ofTree item)).isSome
-          | _ => false
+  match segment.resolvedLiteralShape with
+  | .stringKeyedCollectionApplication => true
   | _ => false
 
 def applicationArgumentStaysAttached
