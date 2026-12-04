@@ -16614,6 +16614,32 @@ def assertFormattingExceptionChecks (env : Lean.Environment) : IO Unit := do
       ])
     counts.summary
 
+def assertSingleIdentifierTypeLineOverflow (env : Lean.Environment) : IO Unit := do
+  let typeName := "Types." ++ String.ofList (List.replicate 78 'x')
+  let source := s!"def useType (x : {typeName} Nat) : {typeName} Nat := x\n"
+  let options : Formatter.Options := { lineWidth := 88 }
+  let result ← Formatter.formatSourceWithEnvDetailed env source "type-line.lean" options
+  assertTrue "type continuations format without fallback" (!result.fellBack)
+  assertTextContains "a binder keeps its type name beside the colon" result.formatted
+    s!"\n      : {typeName}\n"
+  assertTextContains "a result type keeps its name beside the colon" result.formatted
+    s!"\n    : {typeName}\n"
+  let before ← SyntaxTree.parseModuleStringWithEnv env source "type-line-source.lean"
+  let after ←
+    SyntaxTree.parseModuleStringWithEnv env result.formatted "type-line-output.lean"
+  assertTrue "the standalone check exempts single-identifier type lines"
+    (Formatter.Diagnostics.overflowOccurrences after options).isEmpty
+  assertTrue "the format check exempts single-identifier type lines"
+    (Formatter.Diagnostics.formattingSafetyExceptions before after options).isEmpty
+  let otherLines :=
+    s!"def applied\n    : {typeName} Nat\n    := value\n"
+    ++ s!"def withComment\n    : {typeName} -- comment\n    := value\n"
+    ++ s!"def discriminant :=\n  match selected\n    : {typeName}\n  with\n  | _ => value\n"
+  let otherModule ←
+    SyntaxTree.parseModuleStringWithEnv env otherLines "other-colon-lines.lean"
+  assertEq "the exemption requires a type colon without other syntax or comments" "3"
+    (toString (Formatter.Diagnostics.overflowOccurrences otherModule options).length)
+
 def assertInheritedOverflowKeepsOtherDiagnostics (env : Lean.Environment) : IO Unit := do
   let arguments := String.intercalate " " (List.replicate 12 "argument")
   let source := s!"def inheritedOverflow := function {arguments}\ndef value := 0\n"
@@ -24294,6 +24320,7 @@ def runCliAndArchitectureTests (env projectSyntaxEnv : Lean.Environment) : IO Un
   assertImportFilesGroupByHeader
   assertRecursiveWorkerChecksTargetToolchain
   assertFormattingExceptionChecks projectSyntaxEnv
+  assertSingleIdentifierTypeLineOverflow env
   assertInheritedOverflowKeepsOtherDiagnostics env
   assertDiagnosticChecksReusePerFileModules env
   assertCliChecksStillFormatUnlessCheck env loader

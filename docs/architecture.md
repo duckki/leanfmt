@@ -2099,8 +2099,12 @@ separate its prefix and head. Parser-described spaced tactics retain a breakpoin
 their application operand and therefore need no corresponding diagnostic exemption.
 An indivisible unit may be followed immediately by any sequence of tokens in the
 diagnostic's excluded line-ender set. The set contains closing delimiters, commas, and
-semicolons; it is explicit rather than inferred from parser context. Other overflowing
-lines still indicate that the formatter left a possible structural break unresolved.
+semicolons.
+A type continuation line containing only its colon and a single identifier is
+also exempt. The exemption checks that the colon belongs to a type annotation
+and that the line contains only those tokens and horizontal whitespace.
+Other overflowing lines still indicate that the formatter left a possible structural
+break unresolved.
 Formatting exception checks compare normalized overflowing line text with the source and
 report only newly introduced shapes; unchanged pre-existing overflow remains available
 through direct `overflowOccurrences` analysis without being attributed to the formatter.

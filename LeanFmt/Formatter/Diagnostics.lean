@@ -703,6 +703,47 @@ private def overflowIsExempt
   else
     suffixTokens.isEmpty && lineWidth < contentWidth
 
+private partial def typeAnnotationColons (tree : SyntaxTree.Tree)
+    (positions : Std.HashSet Nat := {})
+    : Std.HashSet Nat :=
+  match tree with
+  | .node kind children =>
+      let colon? (child : SyntaxTree.Tree) := child.singleToken?.filter (·.lexeme == ":")
+      let colon : Option SyntaxTree.Token :=
+        match kind with
+        | .raw `Lean.Parser.Term.typeSpec | .raw `Lean.Parser.Term.typeAscription =>
+            children.findSome? colon?
+        | .raw `Lean.Parser.Term.explicitBinder
+        | .raw `Lean.Parser.Term.implicitBinder
+        | .raw `Lean.Parser.Term.strictImplicitBinder
+        | .raw `Lean.Parser.Term.instBinder =>
+            children.findSome?
+              fun
+              | SyntaxTree.Tree.node (.raw `null) parts => parts.findSome? colon?
+              | _ => none
+        | _ => none
+      let positions :=
+        colon.map (fun token => positions.insert token.span.start.byteIdx)
+        |>.getD positions
+      children.foldl (fun positions child => typeAnnotationColons child positions)
+        positions
+  | _ => positions
+
+private def isSingleIdentifierTypeLine (source : String) (tokenIndex : OverflowTokenIndex)
+    (typeColons : Thunk (Std.HashSet Nat)) (lineStart contentStop : String.Pos.Raw)
+    : Bool :=
+  match tokenIndex.intersecting lineStart contentStop with
+  | [(colon, _), (typeName, _)] =>
+      colon.lexeme == ":"
+      && typeName.role == .ident
+      && typeName.span.stop == contentStop
+      && SpaceRules.hasOnlyHorizontalTrivia
+          (SyntaxTree.sourceText source lineStart colon.span.start)
+      && SpaceRules.hasOnlyHorizontalTrivia
+          (SyntaxTree.sourceText source colon.span.stop typeName.span.start)
+      && typeColons.get.contains colon.span.start.byteIdx
+  | _ => false
+
 private def overflowOccurrencesWith
     (moduleTree : SyntaxTree.Module) (tokenIndex : OverflowTokenIndex) (options : Options)
     (allowMovableLayoutExemptions : Bool)
@@ -712,6 +753,7 @@ private def overflowOccurrencesWith
       preservedOriginalSpans moduleTree.tree ++ indivisibleOverflowSpans moduleTree.tree
     else
       []
+  let typeColons := Thunk.mk fun _ => typeAnnotationColons moduleTree.tree
   let rec loop (lineNumber : Nat) (lineStart : String.Pos.Raw)
       : List String → List OverflowOccurrence
     | [] => []
@@ -724,6 +766,9 @@ private def overflowOccurrencesWith
         let contentWidth :=
           line.toList.dropWhile (fun char => char == ' ' || char == '\t') |>.length
         if options.lineWidth < line.length
+            && !(line.trimAsciiStart.startsWith ":"
+                  && isSingleIdentifierTypeLine moduleTree.source tokenIndex typeColons
+                      lineStart contentStop)
             && !overflowIsExempt
                   ((tokenIndex.intersecting overflowStart contentStop).map (·.1))
                   (overflowLineEnders tokenIndex.tokens contentStop) indivisibleSpans
