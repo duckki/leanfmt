@@ -1467,10 +1467,12 @@ and passes that prepared pair into the child call. Layout decisions therefore re
 facts without inferring semantic behavior from the presence or shape of breakpoints.
 
 The prepared view's layout summaries also record the literal shapes classified by
-the line-break rules. Fit probes reuse whether an application takes a string-keyed
-collection and the value position of a tuple that could be a nested collection entry.
-Slices retain their parent tree's shape. The rules still check the enclosing collection
-and the visible child range when deciding how to break a tuple.
+the line-break rules. Fit probes reuse whether an application takes a collection with
+nested items or string-keyed pairs, and the value position of a tuple that could be a
+nested collection entry. Slices retain their parent tree's shape. The rules check the
+enclosing collection, including singleton item wrappers, when deciding how to break a
+tuple. The collection owns its item and closing-bracket breaks. Application flow can
+move the opening bracket if it does not fit beside the function.
 
 ### Suffix width
 

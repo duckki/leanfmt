@@ -2320,12 +2320,17 @@ def tupleOperand :=
 Existing punctuation is preserved, so the trailing comma above remains because
 it was present in the source; leanfmt does not add one.
 
-In a multi-item list or array, an entry with a string key and a nested collection
+In a list or array, an entry with a string key and a nested collection
 keeps the key beside the opening parenthesis when it fits. This applies when the
 value is a list or array or a function applied to one. The value can wrap one
 level deeper, and the closing parenthesis follows the value when there is room.
-A list or array of string-keyed pairs can keep its opening bracket beside the
-function when it is the only argument.
+
+When an application's only argument is a list or array of string-keyed pairs,
+the opening bracket stays beside the function if it fits. The same layout
+applies to collections containing a nested list or array, including as the
+argument of a function used as an item. Multiline collections indent their items
+from the application's layout base, including when the collection has only one
+item.
 
 Anonymous constructors use the same balanced shape. Single-field constructors
 remain flat when they fit.

@@ -15,7 +15,7 @@ inductive LiteralShape where
   | unclassified
   | ordinary
   | nestedCollectionEntry (valueIndex : Nat)
-  | stringKeyedCollectionApplication
+  | nestedCollectionApplication
 deriving BEq, Hashable, Repr
 
 structure Segment where
@@ -1464,22 +1464,24 @@ private def nestedCollectionEntryValueIndex? (tuple : Segment) : Option Nat := d
   else
     none
 
-private def hasStringKeyedCollectionArgument (argument : SyntaxTree.Tree) : Bool :=
+private def hasNestedCollectionArgument (argument : SyntaxTree.Tree) : Bool :=
   let collection := Segment.ofTree argument
-  isListOrArrayKind collection.rawKind?
-  && match delimitedItemIndexes collection with
-      | first :: second :: rest =>
-          (first :: second :: rest).all
-            fun index =>
-              (collection.child? index).any
-                fun item => (stringKeyedTupleValueIndex? (Segment.ofTree item)).isSome
-      | _ => false
+  if isListOrArrayKind collection.rawKind? then
+    let items := (delimitedItemIndexes collection).filterMap collection.child?
+    items.any isCollectionValue
+    || (!items.isEmpty
+        && items.all
+            (fun item =>
+              (stringKeyedTupleValueIndex?
+                (Segment.ofTree (SyntaxTree.unwrapSingleNullTree item))).isSome))
+  else
+    false
 
 def classifyLiteralShape (tree : SyntaxTree.Tree) : LiteralShape :=
   match tree with
   | .node .application #[_, argument] =>
-      if hasStringKeyedCollectionArgument argument then
-        .stringKeyedCollectionApplication
+      if hasNestedCollectionArgument argument then
+        .nestedCollectionApplication
       else
         .ordinary
   | _ =>
@@ -1492,9 +1494,18 @@ private def Segment.resolvedLiteralShape (segment : Segment) : LiteralShape :=
   | .unclassified => classifyLiteralShape segment.parent
   | shape => shape
 
+private def applicationHasNestedCollection (segment : Segment) : Bool :=
+  segment.resolvedLiteralShape == .nestedCollectionApplication
+
+private def isAppliedNestedCollection (context : RuleContext) : Bool :=
+  context.ancestors.head?.any
+    fun frame =>
+      frame.childIndex == 1 && applicationHasNestedCollection frame.segment
+
 private def stringKeyedEntryValueIndex? (context : RuleContext) (segment : Segment)
     : Option Nat :=
-  if isListOrArrayKind context.parentRawKind? then
+  if isListOrArrayKind context.parentRawKind?
+      || context.parentIsSingletonArrayItemWrapper then
     match segment.resolvedLiteralShape with
     | .nestedCollectionEntry value => some value
     | _ => none
@@ -1526,8 +1537,9 @@ def arrayItemIndexes (segment : Segment) : List Nat :=
 def arrayItemCount (segment : Segment) : Nat :=
   delimitedItemCount segment
 
-def arrayBreaks (_context : RuleContext) (segment : Segment) : List BreakPoint :=
-  delimitedCollectionBreaks segment (segment.rawKind? == some `«term#[_,]»)
+def arrayBreaks (context : RuleContext) (segment : Segment) : List BreakPoint :=
+  delimitedCollectionBreaks segment
+    (segment.rawKind? == some `«term#[_,]» || isAppliedNestedCollection context)
 
 def matrixNotationRule : LineBreakRule :=
   {
@@ -2040,15 +2052,13 @@ def exportBreaks (_context : RuleContext) (segment : Segment) : List BreakPoint 
 
 /-! ### Applications, signatures, and binders -/
 
-private def applicationHasStringKeyedCollection (segment : Segment) : Bool :=
-  match segment.resolvedLiteralShape with
-  | .stringKeyedCollectionApplication => true
-  | _ => false
-
 def applicationArgumentStaysAttached
     (context : RuleContext) (segment : Segment) (index : Nat)
     : Bool :=
-  attachedBodyStart segment index || applicationIsInitializeValue context
+  -- The collection owns its internal breaks. Flow can still move its opener when needed.
+  attachedBodyStart segment index
+  || applicationIsInitializeValue context
+  || (index == 1 && applicationHasNestedCollection segment)
 
 private def proofBodyHasMultipleTactics : SyntaxTree.Tree → Bool :=
   SyntaxTree.Tree.proofBodyHasMultipleTactics
@@ -2173,12 +2183,12 @@ def applicationRule : LineBreakRule :=
             || applicationHasMultipleStructuredProofArguments context segment)
     flow := fun _ _ => true
     keepPrefixWithChildFirstLine :=
-      fun _ segment index => index == 1 && applicationHasStringKeyedCollection segment
+      fun _ segment index => index == 1 && applicationHasNestedCollection segment
     inheritBase :=
       fun context segment =>
         applicationIsInitializeValue context
         || spacedApplicationOwnsNestedBase context.ancestors
-        || applicationHasStringKeyedCollection segment
+        || applicationHasNestedCollection segment
     breakPoints := applicationBreaks
   }
 
@@ -3757,6 +3767,7 @@ def arrayRule : LineBreakRule :=
       fun context segment =>
         segment.rawKind? == some `«term#[_,]»
         || 1 < arrayItemCount segment
+        || isAppliedNestedCollection context
         || hasNodeKindAncestor context .parserOwnedHeader
     roundUpBaseIndentation := true
     breakPoints := arrayBreaks

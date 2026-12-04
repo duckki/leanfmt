@@ -23,24 +23,23 @@ def payload : Json :=
       Json.mkObj [
         ("label", .str "a long label with some additional information"),
         ("values",
-          .arr
-            #[
-              Json.mkObj [("type", .str "number"), ("size", (100 : Json))],
-              Json.mkObj [("type", .str "string"), ("size", (200 : Json))]
-            ])
+          .arr #[
+            Json.mkObj [("type", .str "number"), ("size", (100 : Json))],
+            Json.mkObj [("type", .str "string"), ("size", (200 : Json))]
+          ])
       ])
   ]
 
 def singleton : Json :=
-  Json.mkObj
-    [(
-      "metadata",
-      Json.mkObj
-        [(
+  Json.mkObj [
+    ("metadata",
+      Json.mkObj [
+        (
           "description",
           .str "This capture contains the declared types and the remaining constraints."
-        )]
-    )]
+        )
+      ])
+  ]
 
 def keyedArray : Array (String × Json) :=
   #[

@@ -14853,6 +14853,25 @@ def assertTupleBreakBalanced (env : Lean.Environment) : IO Unit := do
   let formatted ← Formatter.formatSourceWithEnv env source "tuple-balanced.lean"
   assertEq "tuple breaks balanced" expected formatted
 
+def assertNestedCollectionApplicationsFit (env : Lean.Environment) : IO Unit := do
+  let payload :=
+    (List.range 5).foldl
+      (fun value _ => "Json.mkObj [(\"data\", .arr #[(0 : Json), " ++ value ++ "])]")
+      "Json.mkObj [(\"Deduplicated\", (122 : Json))]"
+  let source := "import Lean\n\nopen Lean\n\ndef nested : Json := " ++ payload ++ "\n"
+  let name := "nested-collection-applications.lean"
+  let options : Formatter.Options := { lineWidth := 42 }
+  let result ← Formatter.formatSourceWithEnvDetailed env source name options
+  assertTrue "nested collection applications format without fallback" (!result.fellBack)
+  assertTextContains "a nested array keeps its opening bracket beside the function"
+    result.formatted ".arr #[\n"
+  let before ← SyntaxTree.parseModuleStringWithEnv env source name
+  let after ← SyntaxTree.parseModuleStringWithEnv env result.formatted name
+  assertTrue "nested collection applications preserve code and avoid overflow"
+    (Formatter.Diagnostics.formattingSafetyExceptions before after options).isEmpty
+  assertEq "nested collection applications are idempotent" result.formatted
+    (← Formatter.formatSourceWithEnv env result.formatted name options)
+
 def assertAnonymousConstructorBreakBalanced (env : Lean.Environment) : IO Unit := do
   let fittingSource := "def shortConstructor := ⟨left, right⟩\n"
   let fittingFormatted ←
@@ -24135,6 +24154,7 @@ def runCollectionAndDeclarationTests (env : Lean.Environment) : IO Unit := do
   assertNestedArrayStructureInstancesUseExpressionBase env
   assertNestedPreservedRecordUsesDelimiterBase env
   assertTupleBreakBalanced env
+  assertNestedCollectionApplicationsFit env
   assertAnonymousConstructorBreakBalanced env
   assertExportBreaksLongList env
   assertBangApplicationDiagnostics env
