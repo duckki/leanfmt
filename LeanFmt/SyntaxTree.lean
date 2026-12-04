@@ -2324,6 +2324,7 @@ private def regroupTacticTerminalDelimiter (isTacticSequenceEntry : Bool) : Tree
   | tree => tree
 
 private partial def containsPrefixedTacticLayoutOwner : Tree -> Bool
+  | .node (.proofBody _) _ => false
   | tree@(.node (.raw kind) children)
   | tree@(.node (.tactic kind _ _ _ _) children) =>
       Tree.tacticKindOwnsStructuralLayout kind

@@ -634,9 +634,10 @@ collection separators through parser sequence wrappers; semicolons inside an
 item's nested proof do not change the surrounding collection rule.
 A single-token tactic prefix is carried through transparent,
 single-content tactic-sequence wrappers only when the descendant contains a structural
-tactic layout owner. The prefix then joins that owner's first structural head; unrelated
-proof islands retain their established suffix grouping. The tactic bullet `·` remains
-a sequence boundary and is never carried into the following owner.
+tactic layout owner. The search stops at nested proof bodies, so a proof inside a tactic
+argument has no effect on the surrounding prefix. The prefix joins the owner's first
+structural head when it finds one and stays grouped with the sequence otherwise. The
+tactic bullet `·` remains a sequence boundary and is never carried into the following owner.
 
 Tactic-sequence nodes are hard proof-extraction boundaries. Regrouping may enter
 an owned tactic to expose its final proof, but it cannot absorb sibling tactics

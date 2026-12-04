@@ -24,6 +24,13 @@ theorem prefixedTacticApplication
   | intro =>
     all_goals exact finishProofWithTheSecondArgument (keepProofForTheFirstArgument (by trivial)) (by trivial)
 
+theorem prefixedTacticWithNestedCases
+    (finishProofWithCases : Nat → (Nat → Nat → True) → (False → True) → True)
+    (value : Nat) : True := by
+  cases True.intro with
+  | intro =>
+    all_goals exact finishProofWithCases value (fun _ _ => trivial) (fun h => by cases h)
+
 -----------------------------------------------------------------------------------------
 -- leanfmt: expected output below (DO NOT EDIT)
 -----------------------------------------------------------------------------------------
@@ -56,3 +63,12 @@ theorem prefixedTacticApplication
   | intro =>
       all_goals exact finishProofWithTheSecondArgument
                   (keepProofForTheFirstArgument (by trivial)) (by trivial)
+
+theorem prefixedTacticWithNestedCases
+    (finishProofWithCases : Nat → (Nat → Nat → True) → (False → True) → True)
+    (value : Nat)
+    : True := by
+  cases True.intro with
+  | intro =>
+      all_goals exact finishProofWithCases value (fun _ _ => trivial)
+                  (fun h => by cases h)
