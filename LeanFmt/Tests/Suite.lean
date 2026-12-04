@@ -16616,7 +16616,9 @@ def assertFormattingExceptionChecks (env : Lean.Environment) : IO Unit := do
 
 def assertSingleIdentifierTypeLineOverflow (env : Lean.Environment) : IO Unit := do
   let typeName := "Types." ++ String.ofList (List.replicate 78 'x')
-  let source := s!"def useType (x : {typeName} Nat) : {typeName} Nat := x\n"
+  let source :=
+    s!"def useType (x : {typeName} Nat) : {typeName} Nat := x\n"
+    ++ s!"def useProjectedType : ({typeName} Nat).projected := value\n"
   let options : Formatter.Options := { lineWidth := 88 }
   let result ← Formatter.formatSourceWithEnvDetailed env source "type-line.lean" options
   assertTrue "type continuations format without fallback" (!result.fellBack)
@@ -16624,6 +16626,8 @@ def assertSingleIdentifierTypeLineOverflow (env : Lean.Environment) : IO Unit :=
     s!"\n      : {typeName}\n"
   assertTextContains "a result type keeps its name beside the colon" result.formatted
     s!"\n    : {typeName}\n"
+  assertTextContains "a parenthesized type keeps its name beside the opening delimiter"
+    result.formatted s!"\n    : ({typeName}\n"
   let before ← SyntaxTree.parseModuleStringWithEnv env source "type-line-source.lean"
   let after ←
     SyntaxTree.parseModuleStringWithEnv env result.formatted "type-line-output.lean"
@@ -16635,9 +16639,14 @@ def assertSingleIdentifierTypeLineOverflow (env : Lean.Environment) : IO Unit :=
     s!"def applied\n    : {typeName} Nat\n    := value\n"
     ++ s!"def withComment\n    : {typeName} -- comment\n    := value\n"
     ++ s!"def discriminant :=\n  match selected\n    : {typeName}\n  with\n  | _ => value\n"
+    ++ s!"def parenApplied\n    : ({typeName} Nat\n      Bool) := value\n"
+    ++ s!"def parenWithComment\n    : ({typeName} -- comment\n      Nat) := value\n"
+    ++ s!"def parenClosed\n    : ({typeName})\n    := value\n"
+    ++ s!"def nestedParen\n    : (({typeName}\n      Nat)) := value\n"
   let otherModule ←
     SyntaxTree.parseModuleStringWithEnv env otherLines "other-colon-lines.lean"
-  assertEq "the exemption requires a type colon without other syntax or comments" "3"
+  assertEq
+    "the exemption requires a type colon and just the identifier and optional opener" "7"
     (toString (Formatter.Diagnostics.overflowOccurrences otherModule options).length)
 
 def assertNamespaceHeadOverflow (env : Lean.Environment) : IO Unit := do

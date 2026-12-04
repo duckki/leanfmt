@@ -12,6 +12,19 @@ def mixedArrowChain
     -> Selection ->
       List (Name × List ExecutableField)
   | value => value
+
+structure TypeCarrier where
+  ty : Nat → Type
+
+namespace FormatterExamples.Declarations.ParenthesizedReturnType.DeeplyQualified
+abbrev select (_left _right : Nat) : TypeCarrier := ⟨fun _ => Nat⟩
+end FormatterExamples.Declarations.ParenthesizedReturnType.DeeplyQualified
+
+def projectedOverWidth (left right : Nat) : (_root_.FormatterExamples.Declarations.ParenthesizedReturnType.DeeplyQualified.select left right).ty left := 0
+
+def projectedWithinWidth (left right : Nat) : (FormatterExamples.Declarations.ParenthesizedReturnType.DeeplyQualified.select left right).ty left := 0
+
+def plain (left right : Nat) : (Fin (left + right + 1)) := 0
 -----------------------------------------------------------------------------------------
 -- leanfmt: expected output below (DO NOT EDIT)
 -----------------------------------------------------------------------------------------
@@ -26,3 +39,24 @@ def nestedReturnChain
 def mixedArrowChain
     : Name -> ResolverValue ObjectRef -> Selection -> List (Name × List ExecutableField)
   | value => value
+
+structure TypeCarrier where
+  ty : Nat → Type
+
+namespace FormatterExamples.Declarations.ParenthesizedReturnType.DeeplyQualified
+abbrev select (_left _right : Nat) : TypeCarrier := ⟨fun _ => Nat⟩
+end FormatterExamples.Declarations.ParenthesizedReturnType.DeeplyQualified
+
+def projectedOverWidth (left right : Nat)
+    : (_root_.FormatterExamples.Declarations.ParenthesizedReturnType.DeeplyQualified.select
+        left right).ty
+        left :=
+  0
+
+def projectedWithinWidth (left right : Nat)
+    : (FormatterExamples.Declarations.ParenthesizedReturnType.DeeplyQualified.select left
+        right).ty
+        left :=
+  0
+
+def plain (left right : Nat) : (Fin (left + right + 1)) := 0

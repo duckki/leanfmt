@@ -729,18 +729,31 @@ private partial def typeAnnotationColons (tree : SyntaxTree.Tree)
         positions
   | _ => positions
 
+private def hasOnlyHorizontalWhitespaceBetween (source : String)
+    (start stop : String.Pos.Raw)
+    : Bool :=
+  (SyntaxTree.sourceText source start stop).all SpaceRules.isHorizontalWhitespace
+
 private def isSingleIdentifierTypeLine (source : String) (tokenIndex : OverflowTokenIndex)
     (typeColons : Thunk (Std.HashSet Nat)) (lineStart contentStop : String.Pos.Raw)
     : Bool :=
-  match tokenIndex.intersecting lineStart contentStop with
-  | [(colon, _), (typeName, _)] =>
-      colon.lexeme == ":"
-      && typeName.role == .ident
+  let horizontal := hasOnlyHorizontalWhitespaceBetween source
+  let endsWithIdentifier :=
+    fun (previous typeName : SyntaxTree.Token) =>
+      typeName.role == .ident
       && typeName.span.stop == contentStop
-      && SpaceRules.hasOnlyHorizontalTrivia
-          (SyntaxTree.sourceText source lineStart colon.span.start)
-      && SpaceRules.hasOnlyHorizontalTrivia
-          (SyntaxTree.sourceText source colon.span.stop typeName.span.start)
+      && horizontal previous.span.stop typeName.span.start
+  match tokenIndex.intersecting lineStart contentStop with
+  | (colon, _) :: rest =>
+      colon.lexeme == ":"
+      && horizontal lineStart colon.span.start
+      && (match rest with
+          | [(typeName, _)] => endsWithIdentifier colon typeName
+          | [(left, _), (typeName, _)] =>
+              left.lexeme == "("
+              && horizontal colon.span.stop left.span.start
+              && endsWithIdentifier left typeName
+          | _ => false)
       && typeColons.get.contains colon.span.start.byteIdx
   | _ => false
 
@@ -766,10 +779,7 @@ private partial def namespaceCommandKeywords (tree : SyntaxTree.Tree)
 private def isNamespaceHeadLine (source : String) (tokenIndex : OverflowTokenIndex)
     (keywords : Thunk (Std.HashSet Nat)) (lineStart contentStop : String.Pos.Raw)
     : Bool :=
-  let horizontal :=
-    fun start stop =>
-      (SyntaxTree.sourceText source start stop).all
-        (fun char => char == ' ' || char == '\t')
+  let horizontal := hasOnlyHorizontalWhitespaceBetween source
   match tokenIndex.intersecting lineStart contentStop with
   | (keyword, _) :: (name, _) :: rest =>
       (keyword.lexeme == "open" || keyword.lexeme == "export")

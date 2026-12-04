@@ -716,6 +716,9 @@ def lookupVariableValue? (variableValues : VariableValues) (name : Name)
   body
 ```
 
+A type continuation may exceed the width limit when the line contains only
+`:` and a single identifier, with an optional opening `(` between them.
+
 An author may attach a result comment to the declaration colon. A detached line
 comment between the colon and result type moves beside the colon when the
 complete `: -- comment` line fits. The comment's own newline then establishes

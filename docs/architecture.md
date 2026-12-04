@@ -2102,8 +2102,9 @@ An indivisible unit may be followed immediately by any sequence of tokens in the
 diagnostic's excluded line-ender set. The set contains closing delimiters, commas, and
 semicolons.
 A type continuation line containing only its colon and a single identifier is
-also exempt. The exemption checks that the colon belongs to a type annotation
-and that the line contains only those tokens and horizontal whitespace.
+also exempt, with one optional opening `(` between them. The checker verifies
+that the colon belongs to a type annotation and the rest of the line is
+horizontal whitespace.
 An `open` or `export` line containing only the keyword, one namespace identifier,
 and an optional opening `(` is exempt too. The checker recognizes the keyword
 from the parsed syntax and checks the complete physical line.
