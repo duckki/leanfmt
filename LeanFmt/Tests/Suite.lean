@@ -7779,6 +7779,38 @@ def assertLongApplicationArgumentKeepsDoBlockIndent (env : Lean.Environment)
       "long-do-application-argument-formatted.lean" { lineWidth := 100 }
   assertEq "long do application argument is idempotent" result.formatted formattedAgain
 
+def assertLongDoStatementHeadKeepsBlockIndent (env : Lean.Environment) : IO Unit := do
+  let name := "long-do-statement-head.lean"
+  let options : Formatter.Options := { lineWidth := 32 }
+  let source :=
+    "def wrap := ((do\n"
+    ++ "  let rows ← values.mapM fun value => do\n"
+    ++ "    return (⟨value, other⟩ : TypeName parameter)\n"
+    ++ "  _root_.Namespace.Long.HeadName rows).toOption).get fallback\n"
+  let expected :=
+    "def wrap :=\n"
+    ++ "  ((do\n"
+    ++ "    let rows ←\n"
+    ++ "      values.mapM\n"
+    ++ "        fun value => do\n"
+    ++ "          return (⟨value, other⟩\n"
+    ++ "                  : TypeName\n"
+    ++ "                      parameter)\n"
+    ++ "    _root_.Namespace.Long.HeadName\n"
+    ++ "      rows).toOption).get\n"
+    ++ "    fallback\n"
+  let (before, convergence) ←
+    Formatter.Internal.formatSourceWithModules env source name options
+  match convergence with
+  | .fallback _ => throw <| IO.userError "long do statement head fell back"
+  | .converged after =>
+      assertEq "long do statement keeps the column of its preceding statement"
+        expected after.source
+      assertTrue "long do statement preserves code and has no actionable overflow"
+        (Formatter.Diagnostics.formattingSafetyExceptions before after options).isEmpty
+      assertEq "long do statement layout is idempotent" after.source
+        (← Formatter.formatSourceWithEnv env after.source name options)
+
 def assertProoflessCalcInitialPreservesProjection (env : Lean.Environment) : IO Unit := do
   let source :=
     "def x := by\n"
@@ -24018,6 +24050,7 @@ def runBasicFormattingTests (env : Lean.Environment) : IO Unit := do
   assertGrindPatternConstraintsKeepPeerBoundaries env
   assertDoForwardMarkerStaysTight env
   assertLongApplicationArgumentKeepsDoBlockIndent env
+  assertLongDoStatementHeadKeepsBlockIndent env
   assertProoflessCalcInitialPreservesProjection env
   assertCalcProofApplicationBreaksAfterAssignment env
   assertCalcApplicationRelationUsesStructuralLayout env

@@ -1645,6 +1645,8 @@ Width pressure does not move a protected proof continuation left of its owning
 base. Required indentation takes precedence over fitting an intact protected line.
 Source-layout recovery for a `do` body obeys the same lower bound: it cannot
 restore the body's old margin to the left of a newly wrapped header.
+The first token of a statement in an indented `do` block keeps the block's
+statement indentation, even when a long qualified name exceeds the line width.
 An island's leading source break is separate from its internal layout, so a
 fitting quotation and its following infix operator may share a line.
 When an enclosing construct moves, a source-detached quotation moves with it;

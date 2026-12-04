@@ -2435,6 +2435,15 @@ def parentIsDoSequence (context : RuleContext) : Bool :=
   parentIsRawKind context `Lean.Parser.Term.doSeqIndent
   || parentIsRawKind context `Lean.Parser.Term.doSeqBracketed
 
+def isIndentedDoStatementStart (context : RuleContext) (token : SyntaxTree.Token)
+    : Bool :=
+  match context.ancestors.dropWhile (·.rawKind? != some `Lean.Parser.Term.doSeqItem) with
+  | item :: outer =>
+      item.segment.parent.firstToken?.any (·.span.start == token.span.start)
+      && (outer.dropWhile (·.rawKind? == some `null)).head?.any
+          (·.rawKind? == some `Lean.Parser.Term.doSeqIndent)
+  | [] => false
+
 def doSeqItemBreaks (context : RuleContext) (segment : Segment) : List BreakPoint :=
   if parentIsDoSequence context then
     match nonemptyChildIndexes segment with

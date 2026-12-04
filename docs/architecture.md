@@ -1920,7 +1920,10 @@ overflow. Single tokens, atomic rules, multiline atomic tokens, and quotation is
 still use the source-column mechanism. An application argument retains its selected
 structural indentation even when its first token alone would exceed the width: moving
 that argument beside its application head can make Lean parse it as a separate `do`
-statement. Standalone comment trivia does not
+statement. The first token of a statement in an indentation-delimited `do` block keeps
+the statement's scheduled indentation, including when transparent wrappers or an
+application head own the token. Lean uses that column to recognize the statement as
+part of the block. Standalone comment trivia does not
 make an otherwise valid structural layout fail its fit probe: the comment follows the
 surrounding code's indentation even when the unchanged comment text then exceeds the line
 limit. If reformatted code makes an attached line comment overflow, the renderer moves the

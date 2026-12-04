@@ -3028,7 +3028,10 @@ mutual
                                 | .node .application _ => true
                                 | _ => false
                     let minimumRecoveryColumn :=
-                      if isApplicationArgument then
+                      if isApplicationArgument
+                          || (atomicRecovery
+                              && LineBreakRules.isIndentedDoStatementStart childContext
+                                  firstToken) then
                         desiredIndent
                       else if singleTokenRecovery then
                         desiredIndent - indentationSpaces
