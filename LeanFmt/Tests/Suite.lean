@@ -6839,7 +6839,8 @@ def assertLongDeclarationNamesBreakConsistently (env : Lean.Environment) : IO Un
   assertTextContains "modified theorem name uses the declaration-name continuation"
     formatted
     ("private theorem\n"
-      ++ "    ExtremelyLongTheoremNameThatCannotShareItsLineWithPrivateAndTheoremPrefixes")
+      ++ "    ExtremelyLongTheoremNameThatCannotShareItsLineWithPrivateAndTheoremPrefixes"
+    )
   assertTextContains "long structure name uses the declaration-name continuation"
     formatted
     ("structure\n"
@@ -23130,9 +23131,11 @@ def assertCompactAndProtectedLayoutConsistency (_env : Lean.Environment) : IO Un
 
   check "fitting-semicolon-proof"
     ("def fittingSemicolon :=\n"
-      ++ "  (fun f => by ext; exact Equiv.ulift.injective (hF.map_injective (by simp)))\n")
+      ++ "  (fun f => by ext; exact Equiv.ulift.injective (hF.map_injective (by simp)))\n"
+    )
     ("def fittingSemicolon :=\n"
-      ++ "  (fun f => by ext; exact Equiv.ulift.injective (hF.map_injective (by simp)))\n")
+      ++ "  (fun f => by ext; exact Equiv.ulift.injective (hF.map_injective (by simp)))\n"
+    )
 
   let fittingSemicolonPeers :=
     "theorem fittingSemicolonPeers (p : Prop) : p → p ∧ p := by\n"
@@ -23400,7 +23403,8 @@ def assertReviewedMathlibContinuationAndSuffixes (_env : Lean.Environment) : IO 
   check "reviewed-using-application-base"
     ("theorem reviewedUsingApplicationBase : True := by\n"
       ++ "  simpa using! HasStrictFDerivAt.tendsto_implicitFunctionOfProdDomain\n"
-      ++ "    (hasStrictFDerivAt_uncurry_coprod df₁ df₂ cf₁ cf₂) (by simpa using! if₂u)\n")
+      ++ "    (hasStrictFDerivAt_uncurry_coprod df₁ df₂ cf₁ cf₂) (by simpa using! if₂u)\n"
+    )
     ("theorem reviewedUsingApplicationBase : True := by\n"
       ++ "  simpa\n"
       ++ "    using! HasStrictFDerivAt.tendsto_implicitFunctionOfProdDomain\n"

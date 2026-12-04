@@ -69,6 +69,7 @@ structure Plan where
   compactBase : Bool := false
   tail : TailPolicy
   startAlignment : LineBreakRules.StartAlignment
+  breakClosingDelimiterOnOverflow : Bool := false
   breakPoints : List LineBreakRules.BreakPoint
   children : List ChildBoundaryPlan
 deriving BEq, Hashable, Repr
@@ -190,6 +191,10 @@ def resolve (context : LineBreakRules.RuleContext) (segment : LineBreakRules.Seg
     compactBase := rule.compactBase?.any (· context segment)
     tail
     startAlignment := rule.startAlignment context segment
+    breakClosingDelimiterOnOverflow :=
+      rule.breakClosingDelimiterOnOverflow
+      && segment.start == 0
+      && segment.children?.any (fun children => segment.stop == children.size)
     breakPoints
     children
   }

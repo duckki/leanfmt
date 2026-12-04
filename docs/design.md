@@ -1132,6 +1132,10 @@ An application with exactly one simple parenthesized proof argument may test
 that complete argument in its compact form. It remains on one line when the
 whole application fits; multiple proof arguments keep the peer structure above.
 
+An ordinary parenthesized expression keeps its closing parenthesis attached
+when it fits. If attaching it would overflow an otherwise fitting final line,
+the closing parenthesis moves to a new line aligned with the opening parenthesis.
+
 A multiline named argument keeps its closing parenthesis attached to the final
 line of the value:
 

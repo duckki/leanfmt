@@ -915,6 +915,7 @@ structure Plan where
   compactBase : Bool
   tail : TailPolicy
   startAlignment : StartAlignment
+  breakClosingDelimiterOnOverflow : Bool
   breakPoints : List BreakPoint
   children : List ChildBoundaryPlan
 ```
@@ -922,6 +923,10 @@ structure Plan where
 Breakpoint normalization also lives here. Tight postfix boundaries and trailing
 separators are syntax/token planning facts; the renderer receives only legal normalized
 breakpoints and does not inspect their spelling.
+
+A rule can also allow an attached closing delimiter to break after the body is
+rendered. The fallback uses the opener's column when attaching the closer would
+overflow an otherwise fitting line.
 
 ## Line-break rules
 
@@ -954,6 +959,7 @@ structure LineBreakRule where
   keepPrefixWithChildFirstLine
     : RuleContext -> Segment -> Nat -> Bool := fun _ _ _ => false
   keepBaseOnPrefixBreak : Bool := false
+  breakClosingDelimiterOnOverflow : Bool := false
   useExistingBreaks : RuleContext -> Segment -> Bool := fun _ _ => false
   mandatory : RuleContext -> Segment -> Bool := fun _ _ => false
   flow : RuleContext -> Segment -> Bool := fun _ _ => false

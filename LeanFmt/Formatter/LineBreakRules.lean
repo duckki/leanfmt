@@ -262,6 +262,7 @@ structure LineBreakRule where
     fun _ _ _ => false
   keepPrefixWithChildFirstLine : RuleContext → Segment → Nat → Bool := fun _ _ _ => false
   keepBaseOnPrefixBreak : Bool := false
+  breakClosingDelimiterOnOverflow : Bool := false
   useExistingBreaks : RuleContext → Segment → Bool := fun _ _ => false
   mandatory : RuleContext → Segment → Bool := fun _ _ => false
   flow : RuleContext → Segment → Bool := fun _ _ => false
@@ -4884,7 +4885,8 @@ partial def ruleFor : SyntaxTree.Tree → Option LineBreakRule
       some registerLinterSetRule
   | .node (.raw `lemma) _ => some theoremRule
   -- Transparent expression wrappers and atomic syntax.
-  | .node (.raw `Lean.Parser.Term.paren) _ => some parenRule
+  | .node (.raw `Lean.Parser.Term.paren) _ =>
+      some { parenRule with breakClosingDelimiterOnOverflow := true }
   | .node (.raw `Lean.Parser.Term.fun) _ => some transparentRule
   | .node (.raw `Lean.Parser.Term.nestedAction) _ => some nestedActionRule
   | .node (.raw `Lean.Parser.Term.unsafe) _ => some unsafeTermRule

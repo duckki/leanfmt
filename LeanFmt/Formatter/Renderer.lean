@@ -3481,6 +3481,19 @@ mutual
       (stopAfterBrokenJoin : Bool := false)
       : Rendering RenderState := do
     if plan.breakPoints.isEmpty then
+      let entryState := state
+      let closerBreakIndent? (state : RenderState) (index : Nat) (child : SyntaxTree.Tree)
+          : Option Nat := do
+        if !plan.breakClosingDelimiterOnOverflow || index + 1 != segment.stop then
+          none
+        let closer ← child.singleToken?
+        let limit := state.options.lineWidth
+        let closerWidth := closer.lexeme.length
+        if state.nextTokenColumn closer + closerWidth <= limit
+            || limit < state.currentColumn then
+          none
+        let indent := entryState.segmentStartColumn segment
+        if indent + closerWidth <= limit then some indent else none
       segment.indexes.foldlM
         (fun state index =>
           match segment.child? index with
@@ -3496,7 +3509,10 @@ mutual
                 if childIsDelimiterCloser
                     && plan.keepsPrefixWithChildFirstLine index
                     && !commentForcesBreak then
-                  { state with pendingIndent? := none }
+                  let attached := { state with pendingIndent? := none }
+                  match closerBreakIndent? attached index child with
+                  | some indent => attached.withPendingIndent indent
+                  | none => attached
                 else
                   state
               renderNestedSegment state segment index child

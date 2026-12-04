@@ -4,6 +4,23 @@ def parenthesizedDoBody :=
   (do
     let value := 0
     pure value))
+
+namespace FormatterExamples.Expressions.ParenthesisClosing.DeeplyQualified.Layout
+def value : Nat := 1
+def item : Nat := 1
+end FormatterExamples.Expressions.ParenthesisClosing.DeeplyQualified.Layout
+
+def wrapLong : Nat :=
+  id (Nat.succ _root_.FormatterExamples.Expressions.ParenthesisClosing.DeeplyQualified.Layout.value)
+
+def wrapFitting : Nat :=
+  id
+    (Nat.succ
+      _root_.FormatterExamples.Expressions.ParenthesisClosing.DeeplyQualified.Layout.item
+    )
+
+def wrapNested : Nat :=
+  ((Nat.succ _root_.FormatterExamples.Expressions.ParenthesisClosing.DeeplyQualified.Layout.value))
 -----------------------------------------------------------------------------------------
 -- leanfmt: expected output below (DO NOT EDIT)
 -----------------------------------------------------------------------------------------
@@ -13,3 +30,24 @@ def parenthesizedDoBody :=
       (do
         let value := 0
         pure value))
+
+namespace FormatterExamples.Expressions.ParenthesisClosing.DeeplyQualified.Layout
+def value : Nat := 1
+def item : Nat := 1
+end FormatterExamples.Expressions.ParenthesisClosing.DeeplyQualified.Layout
+
+def wrapLong : Nat :=
+  id
+    (Nat.succ
+      _root_.FormatterExamples.Expressions.ParenthesisClosing.DeeplyQualified.Layout.value
+    )
+
+def wrapFitting : Nat :=
+  id
+    (Nat.succ
+      _root_.FormatterExamples.Expressions.ParenthesisClosing.DeeplyQualified.Layout.item)
+
+def wrapNested : Nat :=
+  ((Nat.succ
+      _root_.FormatterExamples.Expressions.ParenthesisClosing.DeeplyQualified.Layout.value
+   ))
