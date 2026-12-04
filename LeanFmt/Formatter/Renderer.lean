@@ -134,6 +134,7 @@ structure TreeLayoutSummary where
   containsMultilineOriginalEmission : Bool := false
   containsCommentForcedBreak : Bool := false
   containsLineCommentForcedBreak : Bool := false
+  mayContainSourceBreak : Bool := true
   firstToken? : Option SyntaxTree.Token := none
   lastToken? : Option SyntaxTree.Token := none
   firstSourceToken? : Option SyntaxTree.Token := none
@@ -168,6 +169,7 @@ private structure BoundaryFold where
   lastSourceToken? : Option SyntaxTree.Token := none
   containsCommentForcedBreak : Bool := false
   containsLineCommentForcedBreak : Bool := false
+  mayContainSourceBreak : Bool := false
 
 private def BoundaryFold.push
     (source : String) (boundaries : SourceBoundary.Cache)
@@ -178,8 +180,13 @@ private def BoundaryFold.push
     fold.containsCommentForcedBreak || childSummary.containsCommentForcedBreak
   let containsLineCommentForcedBreak :=
     fold.containsLineCommentForcedBreak || childSummary.containsLineCommentForcedBreak
+  let mayContainSourceBreak :=
+    fold.mayContainSourceBreak || childSummary.mayContainSourceBreak
   let boundary? := do
-    if containsCommentForcedBreak && containsLineCommentForcedBreak then none
+    if containsCommentForcedBreak
+        && containsLineCommentForcedBreak
+        && mayContainSourceBreak then
+      none
     let left ← fold.lastSourceToken?
     let right ← childSummary.firstSourceToken?
     some <| SourceBoundary.factsBetween source left right boundaries
@@ -193,6 +200,7 @@ private def BoundaryFold.push
       || boundary?.any fun boundary => boundary.commentForcesBreak
     containsLineCommentForcedBreak :=
       containsLineCommentForcedBreak || boundary?.any (·.lineCommentForcesBreak)
+    mayContainSourceBreak := mayContainSourceBreak || boundary?.any (·.hasLineStructure)
   }
 
 private def sourceHasLineStructure
@@ -291,7 +299,7 @@ partial def ofTree (source : String) (tree : SyntaxTree.Tree)
     facts
   else
     match tree with
-    | .missing => .node {} #[]
+    | .missing => .node { mayContainSourceBreak := false } #[]
     | .leaf token =>
         let token? := if token.lexeme.isEmpty then none else some token
         let sourceToken? :=
@@ -302,6 +310,7 @@ partial def ofTree (source : String) (tree : SyntaxTree.Tree)
             lastToken? := token?
             firstSourceToken? := sourceToken?,
             lastSourceToken? := sourceToken?
+            mayContainSourceBreak := token?.isSome && sourceToken?.isNone
           }
           #[]
     | .node _ children =>
@@ -316,6 +325,7 @@ partial def ofTree (source : String) (tree : SyntaxTree.Tree)
               literalShape := LineBreakRules.classifyLiteralShape tree
               containsCommentForcedBreak := boundaries.containsCommentForcedBreak
               containsLineCommentForcedBreak := boundaries.containsLineCommentForcedBreak
+              mayContainSourceBreak := boundaries.mayContainSourceBreak
               firstToken?
               lastToken?
               firstSourceToken? := boundaries.firstSourceToken?
@@ -1943,6 +1953,9 @@ def segmentHasAllowedSourceBreaks
   plan.preservesSourceBreaks
   && !(sourceBreaksAllowedByBreakPoints source segment plan.breakPoints).isEmpty
 
+private def mayContainSourceBreak (facts? : Option TreeLayoutFacts) : Bool :=
+  facts?.all (·.summary.mayContainSourceBreak)
+
 partial def segmentHasRuleSourceBreaks
     (source : String) (context : LineBreakRules.RuleContext)
     (segment : LineBreakRules.Segment)
@@ -1952,7 +1965,9 @@ partial def segmentHasRuleSourceBreaks
   | .missing => false
   | .leaf _ => false
   | .node _ _ =>
-      if segmentHasAllowedSourceBreaks source context segment then
+      if !mayContainSourceBreak facts? then
+        false
+      else if segmentHasAllowedSourceBreaks source context segment then
         true
       else
         let rec loop : List Nat → Bool
@@ -1996,6 +2011,7 @@ partial def segmentAllowsLayoutWithoutRuleBreaks
                   (TreeLayoutFacts.segmentOfTree child childFacts?) true childFacts?
             | none =>
                 if respectSourceBreaks
+                    && mayContainSourceBreak facts?
                     && segmentHasAllowedSourceBreaks source context segment then
                   false
                 else

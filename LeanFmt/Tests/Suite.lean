@@ -2201,6 +2201,7 @@ def assertSourceBoundaryCache : IO Unit := do
     let (facts, cache) := Formatter.SourceBoundary.cachedFacts source left right {}
     assertTrue "cached boundary facts match direct classification"
       (facts.hasComment == boundary.hasComment
+        && facts.hasLineStructure == boundary.hasLineStructure
         && facts.commentForcesBreak == boundary.commentForcesBreak
         && facts.lineCommentForcesBreak
             == (boundary.commentForcesBreak && boundary.hasLineComment))
@@ -2216,6 +2217,21 @@ def assertSourceBoundaryCache : IO Unit := do
       Formatter.SourceBoundary.cachedFacts source adjacent right reused
     assertTrue "both source endpoints identify a boundary"
       (!emptyFacts.hasComment && !emptyFacts.commentForcesBreak && separate.size == 2)
+    let tree : SyntaxTree.Tree :=
+      .node (.raw `null) #[.leaf left, .node (.raw `null) #[.missing, .leaf right]]
+    let summary := (Formatter.TreeLayoutFacts.ofTree source tree cache).summary
+    assertTrue "a prepared subtree records source newlines between its tokens"
+      (summary.mayContainSourceBreak == boundary.hasLineStructure)
+  let source := "a\nb c"
+  let left := SyntaxTree.Tree.leaf (syntheticAtomTokenAt "a\nb" 0 3)
+  let right := SyntaxTree.Tree.leaf (syntheticAtomTokenAt "c" 4 5)
+  let tree : SyntaxTree.Tree := .node (.raw `null) #[left, right]
+  assertTrue "a line break inside a source token is not a source boundary"
+    (!(Formatter.TreeLayoutFacts.ofTree source tree).summary.mayContainSourceBreak)
+  let synthetic := SyntaxTree.Tree.leaf (syntheticAtomTokenAt "other" 4 5)
+  let tree : SyntaxTree.Tree := .node (.raw `null) #[left, synthetic]
+  assertTrue "a non-source token keeps the conservative source-break search"
+    (Formatter.TreeLayoutFacts.ofTree source tree).summary.mayContainSourceBreak
 
 def assertHardWhitespaceFormatting (env : Lean.Environment) : IO Unit := do
   let source :=

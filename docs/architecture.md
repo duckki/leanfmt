@@ -529,11 +529,14 @@ An alternative must retain its owner's token range and external layout role;
 only internal grouping changes, so the parent's incoming context remains valid.
 Plain chains need no retry descriptor.
 
-Preparation caches physical comment facts at visited continuation boundaries,
+Preparation caches physical comment and newline facts at visited continuation boundaries,
 keyed by both UTF-8 source endpoints. The prepared view, its retry descriptors,
 and layout-fact construction share this immutable, module-local cache. It stores
 no width, placement, indentation, or fit decisions and is never reused for a
 different source. Boundaries outside the cache retain direct classification.
+Layout facts summarize whether a subtree can contain a source newline between
+tokens. The renderer skips retained source-break searches when this summary rules
+out an internal newline. Subtrees with non-source tokens retain the search.
 
 Physical edge queries scan only leading or trailing horizontal whitespace and
 the one or two newline delimiters needed by the query. First-line width and

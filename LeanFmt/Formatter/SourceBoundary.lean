@@ -36,6 +36,7 @@ def Boundary.hasLineComment (boundary : Boundary) : Bool :=
 
 structure Facts where
   hasComment : Bool
+  hasLineStructure : Bool
   commentForcesBreak : Bool
   lineCommentForcesBreak : Bool
 deriving BEq, Repr
@@ -44,6 +45,7 @@ def Boundary.facts (boundary : Boundary) : Facts :=
   let commentForcesBreak := boundary.commentForcesBreak
   {
     hasComment := boundary.hasComment,
+    hasLineStructure := boundary.hasLineStructure,
     commentForcesBreak,
     lineCommentForcesBreak := commentForcesBreak && boundary.hasLineComment
   }
