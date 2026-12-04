@@ -794,6 +794,9 @@ fits. The body establishes its indentation at the first tactic's rendered
 column, and the nested sequence inherits that base. The `first` and `solve`
 branch lists use their first bar as the local indentation base. Their flow
 retains authored breaks and separates a sibling after a multiline branch.
+An undelimited tactic sequence grouped with an inline prefix also starts its
+own base at the first tactic. This keeps wrapped arguments inside Lean's
+indentation boundary for the sequence.
 
 Record separator detection accepts a comma owned by the preceding field-list
 wrapper as well as a direct sibling comma.

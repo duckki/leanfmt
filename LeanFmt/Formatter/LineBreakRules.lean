@@ -173,6 +173,17 @@ private def RuleContext.isTacticAlternativeBody (context : RuleContext) : Bool :
   context.ancestors.head?.any
     fun frame => frame.childIndex == 1 && isTacticAlternativeBranch frame.segment.parent
 
+private def RuleContext.isPrefixedTacticSequence (context : RuleContext)
+    (segment : Segment)
+    : Bool :=
+  let followsPrefix :=
+    context.ancestors.head?.any
+      fun frame =>
+        frame.childIndex == 1 && frame.nodeKind? == some .suffixGroup
+  followsPrefix
+  && segment.rawKind?.any SyntaxTree.Tree.isTacticSequenceKind
+  && !segment.parent.startsWithOpeningDelimiter
+
 partial def tacticCombinatorOwnsNestedBase : List Frame → Bool
   | [] => false
   | frame :: rest =>
@@ -193,7 +204,9 @@ partial def tacticCombinatorOwnsNestedBase : List Frame → Bool
 
 def defaultInheritBase (context : RuleContext) (segment : Segment) : Bool :=
   context.parentIsDeclarationPrefixOwner
+  -- A delimiter-free sequence starts at its first tactic, even after an inline prefix.
   || (!context.isTacticAlternativeBody
+      && !context.isPrefixedTacticSequence segment
       && tacticCombinatorOwnsNestedBase context.ancestors)
   || context.parentIsSingletonArrayItemWrapper
   || segment.rawKind? == some `Lean.Parser.Term.letDecl

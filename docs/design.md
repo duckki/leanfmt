@@ -904,6 +904,8 @@ fits. Later tactics align under the first tactic. An authored break after `|`
 is preserved. The `first` and `solve` tactics also keep authored breaks between
 branches and start a new line after a multiline branch. Sibling bars align to
 the indentation of their first bar, including when it follows `solve` inline.
+When a tactic starts beside a prefix such as `all_goals`, its wrapped arguments
+indent from the first tactic's column.
 
 Equation-style theorem and definition arms begin on their own lines and use the
 declaration body indentation.
