@@ -1172,6 +1172,12 @@ the current line and pending boundary state, then records two facts from that on
   layout owned by an opaque or already-broken nested child without activating this
   segment's own break points.
 
+When the current line fits, the width probe can reject an overflowing candidate
+before the separate walk that checks structural eligibility. A candidate that
+survives the probe still needs that check. With an already overflowing prefix,
+eligibility comes first because the renderer needs a complete probe to compare
+the suffix and has no early width cutoff.
+
 A failing child probe may restore a protected child's source break at its owner's
 existing positive-indentation breakpoint when that boundary keeps the child's
 first line attached to its prefix.

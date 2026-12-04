@@ -2046,29 +2046,36 @@ def measureLayout
     (state : RenderState) (segment : LineBreakRules.Segment)
     (respectSourceBreaks : Bool := true)
     : LayoutProbe :=
-  if !segmentAllowsLayoutWithoutRuleBreaks state.source state.context segment
-        respectSourceBreaks state.layoutFacts? then
+  let prefixFits := lineFits state.currentLine state.options.lineWidth
+  let allowsLayout (_ : Unit) :=
+    segmentAllowsLayoutWithoutRuleBreaks state.source state.context segment
+      respectSourceBreaks state.layoutFacts?
+  -- An overflowing prefix disables the probe's width cutoff, so check its rules first.
+  if !prefixFits && !allowsLayout () then
     { fits := false, flat := false }
   else
     let probe := state.forFitProbe
     let rendered? :=
-      if lineFits state.currentLine state.options.lineWidth then
+      if prefixFits then
         probeLayoutWithoutRuleBreaks? probe segment
       else
         (probeLayoutWithoutRuleBreaksCore? probe segment false).map (·.1)
     match rendered? with
     | none => { fits := false, flat := false }
     | some rendered =>
-        let fits :=
-          if lineFits state.currentLine state.options.lineWidth then
-            renderedCandidateFits probe rendered
-          else
-            currentLineFitsWith state rendered.output
-        {
-          fits
-          flat := fits && !renderedSegmentIsMultiline probe rendered segment
-          rendered? := some rendered
-        }
+        if prefixFits && !allowsLayout () then
+          { fits := false, flat := false }
+        else
+          let fits :=
+            if prefixFits then
+              renderedCandidateFits probe rendered
+            else
+              currentLineFitsWith state rendered.output
+          {
+            fits
+            flat := fits && !renderedSegmentIsMultiline probe rendered segment
+            rendered? := some rendered
+          }
 
 def nestedLayoutFits (state : RenderState) (segment : LineBreakRules.Segment) : Bool :=
   let plan := LayoutPlan.resolve state.context segment
