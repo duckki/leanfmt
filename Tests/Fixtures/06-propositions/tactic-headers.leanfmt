@@ -31,6 +31,16 @@ theorem prefixedTacticWithNestedCases
   | intro =>
     all_goals exact finishProofWithCases value (fun _ _ => trivial) (fun h => by cases h)
 
+theorem nestedSimpa (n m : Nat) (same : m = 1) : 0 + m = 1 := by
+  have result : 0 + m = 1 := id (fun k : Nat => by
+    cases k with
+    | zero =>
+      have actual : m + 0 = 1 := same
+      simpa only [Nat.add_zero,
+  Nat.zero_add] using actual
+    | succ _ => exact congrArg (0 + ·) same) n
+  exact result
+
 -----------------------------------------------------------------------------------------
 -- leanfmt: expected output below (DO NOT EDIT)
 -----------------------------------------------------------------------------------------
@@ -72,3 +82,16 @@ theorem prefixedTacticWithNestedCases
   | intro =>
       all_goals exact finishProofWithCases value (fun _ _ => trivial)
                   (fun h => by cases h)
+
+theorem nestedSimpa (n m : Nat) (same : m = 1) : 0 + m = 1 := by
+  have result : 0 + m = 1 :=
+    id
+      (fun k : Nat => by
+        cases k with
+        | zero =>
+            have actual : m + 0 = 1 := same
+            simpa only [Nat.add_zero,
+        Nat.zero_add] using actual
+        | succ _ => exact congrArg (0 + ·) same)
+      n
+  exact result

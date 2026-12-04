@@ -1595,7 +1595,8 @@ A protected subtree that begins on a new source line inherits the source-to-outp
 layout-base translation established by its enclosing formatted segment. The output-side anchor is
 the column where that segment actually starts, including when a child that began a source
 line now follows a formatted prefix such as `:`. Every protected line moves by the same
-delta. A proof island normally cannot move left of its structural proof indentation,
+delta, including tactic argument continuations that start left of the first tactic.
+A proof island normally cannot move left of its structural proof indentation,
 which keeps a block proof beneath its owning `have` rather than beneath a wrapped type
 continuation or outside its declaration. This structural floor is retained even when an
 unbreakable tactic line consequently exceeds the configured width.

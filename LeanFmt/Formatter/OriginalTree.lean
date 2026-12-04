@@ -1448,6 +1448,7 @@ private def emitRebased? (request : EmissionRequest) (tree : SyntaxTree.Tree)
                     (targetColumn / indentationSpaces + 1) * indentationSpaces
                   )
             else if proof
+                    && !originalLeadingHasLineStructure
                     && (treeContinuationIndent? request.sourceMap tree).any
                         fun sourceIndent => sourceIndent < sourceColumn then
               none
