@@ -1087,7 +1087,7 @@ Core state is:
 structure RenderState where
   source : String
   sourceMap : SyntaxTree.SourcePositionMap
-  output : String := ""
+  outputBuffer : OutputBuffer := {}
   currentLine : String := ""
   lastToken? : Option SyntaxTree.Token := none
   pendingIndent? : Option Nat := none
@@ -1106,7 +1106,11 @@ structure RenderState where
 Key fields:
 
 - `sourceMap` is built once per rendering pass and answers source line/column queries.
-- `currentLine` avoids repeatedly scanning `output` for the current line.
+- `outputBuffer` shares completed text chunks across speculative states and extends a
+  bounded tail. Fit probes append their fragments when committed. Retained-break caching
+  and command-boundary rewrites can extract the text after a saved byte position
+  without joining the prefix. Trace line numbers count line feeds directly in the chunks.
+- `currentLine` holds the text on the current output line for width checks.
 - `lastToken?` lets the renderer ask space rules for inter-token whitespace.
 - `pendingIndent?` records a scheduled newline before the next emitted token.
 - The pending whitespace state can mark a comment-created tree boundary. This lets

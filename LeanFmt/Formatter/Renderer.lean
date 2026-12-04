@@ -389,6 +389,66 @@ inductive CommandBoundarySpacing where
   | blankLine
 deriving BEq, Hashable, Repr
 
+/-- Completed chunks are shared across speculative render states. Only the tail
+is extended when small pieces are appended. -/
+structure OutputBuffer where
+  chunksReversed : List String := []
+  tail : String := ""
+  byteSize : Nat := 0
+deriving Repr
+
+namespace OutputBuffer
+
+def ofString (text : String) : OutputBuffer :=
+  { tail := text, byteSize := text.utf8ByteSize }
+
+def append (buffer : OutputBuffer) (text : String) : OutputBuffer :=
+  if text.isEmpty then
+    buffer
+  else
+    let byteSize := buffer.byteSize + text.utf8ByteSize
+    if buffer.tail.utf8ByteSize + text.utf8ByteSize <= 512 then
+      { buffer with tail := buffer.tail ++ text, byteSize }
+    else
+      let chunksReversed :=
+        if buffer.tail.isEmpty then
+          buffer.chunksReversed
+        else
+          buffer.tail :: buffer.chunksReversed
+      { chunksReversed, tail := text, byteSize }
+
+def appendBuffer (buffer suffix : OutputBuffer) : OutputBuffer :=
+  (suffix.chunksReversed.reverse.foldl append buffer).append suffix.tail
+
+def toString (buffer : OutputBuffer) : String :=
+  if buffer.chunksReversed.isEmpty then
+    buffer.tail
+  else
+    String.join buffer.chunksReversed.reverse ++ buffer.tail
+
+def newlineCount (buffer : OutputBuffer) : Nat :=
+  buffer.chunksReversed.foldl (fun count chunk => count + Trace.newlineCount chunk)
+    (Trace.newlineCount buffer.tail)
+
+private def trailingPieces (remaining : Nat) (suffix : List String)
+    : List String → List String
+  | [] => suffix
+  | piece :: rest =>
+      if remaining == 0 then
+        suffix
+      else if piece.utf8ByteSize <= remaining then
+        trailingPieces (remaining - piece.utf8ByteSize) (piece :: suffix) rest
+      else
+        let start := String.Pos.Raw.mk (piece.utf8ByteSize - remaining)
+        SyntaxTree.sourceText piece start piece.endPos.offset :: suffix
+
+/-- Read text appended after a snapshot's byte count without joining its prefix. -/
+def suffixFrom (buffer : OutputBuffer) (start : Nat) : String :=
+  String.join
+    (trailingPieces (buffer.byteSize - start) [] (buffer.tail :: buffer.chunksReversed))
+
+end OutputBuffer
+
 structure RenderState where
   options : Options := {}
   source : String
@@ -397,7 +457,7 @@ structure RenderState where
   retryFacts : TreeLayoutFacts.Cache := {}
   guardedJoins : Std.HashSet Nat := {}
   brokenJoins : Std.HashSet Nat := {}
-  output : String := ""
+  outputBuffer : OutputBuffer := {}
   outputLineBreakCount : Nat := 0
   completedLineOverflowCount : Nat := 0
   introducedAtomicOverflowCount : Nat := 0
@@ -418,6 +478,9 @@ structure RenderState where
   context : LineBreakRules.RuleContext := {}
   trace : Trace.State := {}
 deriving Repr
+
+def RenderState.output (state : RenderState) : String :=
+  state.outputBuffer.toString
 
 structure WhitespaceState where
   options : Options
@@ -520,7 +583,7 @@ def RenderState.appendOutputAs
     let appended := appendedLines state.currentLine text state.options.lineWidth kind
     {
       state with
-        output := state.output ++ text
+        outputBuffer := state.outputBuffer.append text
         outputLineBreakCount := state.outputLineBreakCount + appended.lineBreakCount
         completedLineOverflowCount :=
           state.completedLineOverflowCount + appended.completedLineOverflowCount
@@ -529,7 +592,7 @@ def RenderState.appendOutputAs
   else
     {
       state with
-        output := state.output ++ text
+        outputBuffer := state.outputBuffer.append text
         currentLine := state.currentLine ++ text
     }
 
@@ -833,7 +896,8 @@ def RenderState.ensureBlankCommandBoundaryBeforeRenderedTree
       if originalWhitespace == blankWhitespace then
         rendered
       else
-        let renderedSuffix := (rendered.output.drop before.output.length).toString
+        let renderedSuffix :=
+          rendered.outputBuffer.suffixFrom before.outputBuffer.byteSize
         if !renderedSuffix.startsWith originalWhitespace then
           rendered
         else
@@ -842,7 +906,7 @@ def RenderState.ensureBlankCommandBoundaryBeforeRenderedTree
             Trace.newlineCount blankWhitespace - Trace.newlineCount originalWhitespace
           {
             rendered with
-              output := before.output ++ blankWhitespace ++ body
+              outputBuffer := (before.outputBuffer.append blankWhitespace).append body
               outputLineBreakCount := rendered.outputLineBreakCount + addedLineBreaks
               trace :=
                 rendered.trace.shiftEntriesAfter before.trace.entries.length
@@ -865,7 +929,7 @@ def RenderState.traceSegment
     {
       state with
         trace :=
-          state.trace.recordSegment state.output
+          state.trace.recordSegmentAfterNewlines state.outputBuffer.newlineCount
             (fun token => state.defaultWhitespace token) segment ruleName
             (state.segmentStartColumn segment) state.currentIndent
             state.segmentIndentation state.pendingIndent? state.tailIndentation?
@@ -1097,7 +1161,7 @@ def renderedSegmentIsMultiline
 def RenderState.forFitProbe (state : RenderState) : RenderState :=
   {
     state with
-      output := ""
+      outputBuffer := {}
       outputLineBreakCount := 0
       completedLineOverflowCount := 0
       introducedAtomicOverflowCount := 0
@@ -2041,7 +2105,7 @@ def RenderState.commitLayoutProbe (state : RenderState) (probe : LayoutProbe)
   | some rendered =>
       {
         state with
-          output := state.output ++ rendered.output
+          outputBuffer := state.outputBuffer.appendBuffer rendered.outputBuffer
           outputLineBreakCount :=
             state.outputLineBreakCount + rendered.outputLineBreakCount
           completedLineOverflowCount :=
@@ -2505,7 +2569,7 @@ private def RetainedBreakCache.insert (cache : RetainedBreakCache)
   let limit := 8 * 1024 * 1024
   let weight :=
     key.currentLine.utf8ByteSize
-    + fragment.output.utf8ByteSize
+    + fragment.outputBuffer.byteSize
     + fragment.currentLine.utf8ByteSize
   if limit < weight then
     cache
@@ -2540,15 +2604,20 @@ private def reuseRetainedBreakLayout (state : RenderState)
       RetainedBreakKey.ofState state segment plan breaks
         usingExistingBreaks stopAfterBrokenJoin
     match cache.entries[key]? with
-    | some fragment => return { fragment with output := state.output ++ fragment.output }
+    | some fragment =>
+        return {
+          fragment with
+            outputBuffer := state.outputBuffer.appendBuffer fragment.outputBuffer
+        }
     | none =>
         let rendered ← render ()
         -- The renderer only rewrites text appended after the incoming prefix.
-        let output :=
-          SyntaxTree.sourceText rendered.output state.output.endPos.offset
-            rendered.output.endPos.offset
+        let outputBuffer :=
+          OutputBuffer.ofString
+            (rendered.outputBuffer.suffixFrom state.outputBuffer.byteSize)
         modify
-          fun (cache : RetainedBreakCache) => cache.insert key { rendered with output }
+          fun (cache : RetainedBreakCache) =>
+            cache.insert key { rendered with outputBuffer }
         return rendered
 
 namespace Rendering

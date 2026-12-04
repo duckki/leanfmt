@@ -80,6 +80,25 @@ def segmentEntry
         segmentIndentation pendingIndent? tailIndentation?
   }
 
+def State.recordSegmentAfterNewlines
+    (state : State) (newlines : Nat)
+    (defaultWhitespace : SyntaxTree.Token → String)
+    (segment : LineBreakRules.Segment) (ruleName : String)
+    (currentColumn currentIndent segmentIndentation : Nat)
+    (pendingIndent? tailIndentation? : Option Nat)
+    : State :=
+  if state.enabled then
+    let entry :=
+      segmentEntry state "" defaultWhitespace segment ruleName currentColumn
+        currentIndent segmentIndentation pendingIndent? tailIndentation?
+    {
+      state with
+        entries :=
+          state.entries ++ [{ entry with lineNumber := newlines + entry.lineNumber }]
+    }
+  else
+    state
+
 def State.recordSegment
     (state : State) (output : String)
     (defaultWhitespace : SyntaxTree.Token → String)
@@ -88,13 +107,9 @@ def State.recordSegment
     (pendingIndent? tailIndentation? : Option Nat)
     : State :=
   if state.enabled then
-    {
-      state with
-        entries :=
-          state.entries
-          ++ [segmentEntry state output defaultWhitespace segment ruleName currentColumn
-                currentIndent segmentIndentation pendingIndent? tailIndentation?]
-    }
+    state.recordSegmentAfterNewlines (newlineCount output) defaultWhitespace segment
+      ruleName currentColumn currentIndent segmentIndentation pendingIndent?
+      tailIndentation?
   else
     state
 

@@ -11073,7 +11073,7 @@ def assertMovedProofWidgetsJsxUsesPendingIndent : IO Unit := do
     {
       source
       sourceMap := SyntaxTree.SourcePositionMap.ofString source
-      output := "previous"
+      outputBuffer := Formatter.OutputBuffer.ofString "previous"
       currentLine := "previous"
       lastToken? := some previous
       pendingIndent? := some 20
@@ -11102,7 +11102,7 @@ def assertMovedProofWidgetsJsxUsesPendingIndent : IO Unit := do
     {
       source := wideSource
       sourceMap := SyntaxTree.SourcePositionMap.ofString wideSource
-      output := "previous"
+      outputBuffer := Formatter.OutputBuffer.ofString "previous"
       currentLine := "previous"
       lastToken? := some previous
       pendingIndent? := some 20
@@ -11192,7 +11192,7 @@ def assertSegmentBaseUsesRenderedStartColumn : IO Unit := do
     {
       source
       sourceMap := SyntaxTree.SourcePositionMap.ofString source
-      output := "left"
+      outputBuffer := Formatter.OutputBuffer.ofString "left"
       currentLine := "left"
       lastToken? := some left
       segmentBaseColumn := 2
@@ -16925,6 +16925,19 @@ def assertFmtExecutableConfigured : IO Unit := do
   assertTextContains "suite test executable uses LeanFmt.Tests.Run root" lakefile
     "root = \"LeanFmt.Tests.Run\""
   assertTextContains "suite test executable builds fmt first" lakefile "needs = [\"fmt\"]"
+
+def assertOutputBufferPreservesSnapshots : IO Unit := do
+  let initial := Formatter.OutputBuffer.ofString "α\r"
+  let body := String.ofList (List.replicate 1024 'x')
+  let fragment := ((Formatter.OutputBuffer.ofString "β\r\n").append body).append "\nγ"
+  let appended := initial.appendBuffer fragment
+  assertEq "appending a fragment leaves the original snapshot intact" "α\r"
+    initial.toString
+  assertEq "chunked output preserves order" ("α\rβ\r\n" ++ body ++ "\nγ")
+    appended.toString
+  assertEq "an output suffix starts at the snapshot's UTF-8 byte boundary"
+    fragment.toString (appended.suffixFrom initial.byteSize)
+  assertTrue "buffered traces count LF in mixed line endings" (appended.newlineCount == 2)
 
 def assertRendererTraceIncludesPathAndState (env : Lean.Environment) : IO Unit := do
   let source :=
@@ -24230,6 +24243,7 @@ def runCliAndArchitectureTests (env projectSyntaxEnv : Lean.Environment) : IO Un
   assertCliSkipsHiddenPathsByDefault
   assertFormatsImportedSyntaxWithProjectEnvironment projectSyntaxEnv
   assertFmtExecutableConfigured
+  assertOutputBufferPreservesSnapshots
   assertRendererTraceIncludesPathAndState env
   assertCliFixtureUpdate env
   assertFormatterArchitecture
