@@ -2048,10 +2048,11 @@ Overflow analysis uses the formatted module's lossless token spans. A terminal t
 wider than the configured limit is exempt. A token that fits by itself can still overflow
 at its structural indentation. When that token heads the line, tight excluded line enders
 may stay attached without triggering the diagnostic. Indivisible atomic syntax trees use
-their complete span for the line-head exemption. Comment-only overflow is similarly
-exempt when the same literal comment line occurs in the source, even if formatting moves
-it to a deeper structural indentation. New or changed overflowing comment text remains
-actionable.
+their complete span for the line-head exemption. The checker shares the trailing run of
+eligible line enders across span checks on the same line. Comment-only overflow is
+similarly exempt when the same literal comment line occurs in the source, even if
+formatting moves it to a deeper structural indentation. New or changed overflowing
+comment text remains actionable.
 Preserved original-source islands and syntax marked atomic by its line-break rule remain
 exempt when they cover the entire suffix beyond the width limit. This keeps rendering and
 diagnostics consistent for multi-token atomic syntax such as projection suffixes and

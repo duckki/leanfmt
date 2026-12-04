@@ -15991,6 +15991,19 @@ def assertFormattingExceptionChecks (env : Lean.Environment) : IO Unit := do
       "atomic-close-comma-overflow.lean"
   assertTrue "atomic token, closing delimiter, and comma overflow is exempt"
     (Formatter.Diagnostics.overflowOccurrences atomicCloseCommaModule).isEmpty
+  let longAssignmentModule ←
+    SyntaxTree.parseModuleStringWithEnv env (s!"def {longIdentifier} :=\n  0\n")
+      "long-assignment-overflow.lean"
+  assertTrue "an unbreakable token may overflow before a spaced assignment"
+    (Formatter.Diagnostics.overflowOccurrences longAssignmentModule).isEmpty
+  let recoverableAssignment :=
+    "def earlier := s!\"{0}\"\n" ++ s!"def {movableIdentifier} :=\n  0\n"
+  let recoverableAssignmentModule ←
+    SyntaxTree.parseModuleStringWithEnv env recoverableAssignment
+      "recoverable-assignment-overflow.lean"
+  assertTrue "an earlier atomic span cannot exempt overflow at a later assignment"
+    ((Formatter.Diagnostics.overflowOccurrences recoverableAssignmentModule).any
+      fun occurrence => occurrence.line == 2)
   let stringLiteral := "\"" ++ String.ofList (List.replicate 82 'x') ++ "\""
   let indentedStringSource ←
     SyntaxTree.parseModuleStringWithEnv env
