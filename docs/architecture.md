@@ -2055,7 +2055,9 @@ wider than the configured limit is exempt. A token that fits by itself can still
 at its structural indentation. When that token heads the line, tight excluded line enders
 may stay attached without triggering the diagnostic. Indivisible atomic syntax trees use
 their complete span for the line-head exemption. The checker shares the trailing run of
-eligible line enders across span checks on the same line. Comment-only overflow is
+eligible line enders across span checks on the same line. A byte-position index locates
+intersecting tokens, including tokens that start on an earlier line. It keeps their
+module-wide indexes for comparisons with the source. Comment-only overflow is
 similarly exempt when the same literal comment line occurs in the source, even if
 formatting moves it to a deeper structural indentation. New or changed overflowing
 comment text remains actionable.

@@ -15958,6 +15958,23 @@ def assertFormattingExceptionChecks (env : Lean.Environment) : IO Unit := do
     }
   assertTrue "an isolated token at its structural indentation is exempt"
     (Formatter.Diagnostics.overflowOccurrences isolatedIdentifierModule).isEmpty
+  let multilineTokenText :=
+    "\"start\n          " ++ String.ofList (List.replicate 82 'x') ++ "\""
+  let multilineTree : SyntaxTree.Tree :=
+    .node (.raw `null)
+      #[
+        .leaf (syntheticAtomTokenAt multilineTokenText 0 multilineTokenText.utf8ByteSize),
+        .leaf (syntheticAtomTokenAt "start" 1 6)
+      ]
+  let multilineModule : SyntaxTree.Module :=
+    {
+      source := multilineTokenText,
+      rawSyntax := .missing,
+      tree := multilineTree,
+      tokens := multilineTree.tokens
+    }
+  assertTrue "an overlapping token cannot hide one that starts on the preceding line"
+    (Formatter.Diagnostics.overflowOccurrences multilineModule).isEmpty
   let structurallyIndentedIdentifier := String.ofList (List.replicate 37 'x')
   let fittingInfixSource :=
     s!"def shiftedInfix := left ++ {structurallyIndentedIdentifier}\n"

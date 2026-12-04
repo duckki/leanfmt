@@ -590,19 +590,52 @@ def excludedLineEndersFollowSpan
         token.lexeme == ":=" && tokensAreAdjacentAfter position tokens.dropLast
     | none => false
 
+private def lowerBound (size : Nat) (reached : Nat → Bool) : Nat :=
+  Id.run do
+    let mut low := 0
+    let mut high := size
+    while low < high do
+      let middle := low + (high - low) / 2
+      if reached middle then
+        high := middle
+      else
+        low := middle + 1
+    return low
+
 private def tokenStartLowerBound (tokens : Array SyntaxTree.Token)
     (position : String.Pos.Raw)
     : Nat :=
+  lowerBound tokens.size fun index => tokens[index]?.any (position <= ·.span.start)
+
+private structure OverflowTokenIndex where
+  tokens : Array SyntaxTree.Token
+  farthestStops : Array String.Pos.Raw
+
+private def OverflowTokenIndex.ofModule (moduleTree : SyntaxTree.Module)
+    : OverflowTokenIndex :=
+  let tokens := (realTokens moduleTree).toArray
+  -- A token that starts earlier can still intersect the line, even through another token.
+  let (farthestStops, _) :=
+    tokens.foldl
+      (fun (stops, previous) token =>
+        let stop := max previous token.span.stop
+        (stops.push stop, stop))
+      (#[], 0)
+  { tokens, farthestStops }
+
+private def OverflowTokenIndex.intersecting (index : OverflowTokenIndex)
+    (start stop : String.Pos.Raw)
+    : List (SyntaxTree.Token × Nat) :=
   Id.run do
-    let mut low := 0
-    let mut high := tokens.size
-    while low < high do
-      let middle := low + (high - low) / 2
-      if tokens[middle]?.any (·.span.start < position) then
-        low := middle + 1
-      else
-        high := middle
-    return low
+    let first :=
+      lowerBound index.tokens.size fun i => index.farthestStops[i]?.any (start < ·)
+    let pastLast := tokenStartLowerBound index.tokens stop
+    let mut result := []
+    for i in [first:pastLast] do
+      if let some token := index.tokens[i]? then
+        if tokenIntersects start stop token then
+          result := (token, i) :: result
+    return result.reverse
 
 private structure OverflowLineEnders where
   tokens : List SyntaxTree.Token := []
@@ -639,14 +672,13 @@ private def spanWithLineEndersCovers
     !suffix.isEmpty && excludedLineEndersFollowSpan span.stop suffix
 
 private def overflowIsExempt
-    (tokens : List SyntaxTree.Token)
+    (suffixTokens : List SyntaxTree.Token)
     (lineEnders : OverflowLineEnders)
     (indivisibleSpans : List SyntaxTree.Span)
     (allowMovableLayoutExemptions : Bool)
     (lineWidth contentWidth : Nat)
     (overflowStart contentStop : String.Pos.Raw)
     : Bool :=
-  let suffixTokens := tokens.filter (tokenIntersects overflowStart contentStop)
   let indivisibleSpans :=
     indivisibleSpans.filter
       fun span =>
@@ -672,11 +704,9 @@ private def overflowIsExempt
     suffixTokens.isEmpty && lineWidth < contentWidth
 
 private def overflowOccurrencesWith
-    (moduleTree : SyntaxTree.Module) (options : Options)
+    (moduleTree : SyntaxTree.Module) (tokenIndex : OverflowTokenIndex) (options : Options)
     (allowMovableLayoutExemptions : Bool)
     : List OverflowOccurrence :=
-  let tokens := realTokens moduleTree
-  let indexedTokens := tokens.toArray
   let indivisibleSpans :=
     if allowMovableLayoutExemptions then
       preservedOriginalSpans moduleTree.tree ++ indivisibleOverflowSpans moduleTree.tree
@@ -694,8 +724,9 @@ private def overflowOccurrencesWith
         let contentWidth :=
           line.toList.dropWhile (fun char => char == ' ' || char == '\t') |>.length
         if options.lineWidth < line.length
-            && !overflowIsExempt tokens (overflowLineEnders indexedTokens contentStop)
-                  indivisibleSpans
+            && !overflowIsExempt
+                  ((tokenIndex.intersecting overflowStart contentStop).map (·.1))
+                  (overflowLineEnders tokenIndex.tokens contentStop) indivisibleSpans
                   allowMovableLayoutExemptions options.lineWidth contentWidth
                   overflowStart contentStop then
           { line := lineNumber, width := line.length, text := line } :: remaining
@@ -705,7 +736,7 @@ private def overflowOccurrencesWith
 
 def overflowOccurrences (moduleTree : SyntaxTree.Module) (options : Options := {})
     : List OverflowOccurrence :=
-  overflowOccurrencesWith moduleTree options true
+  overflowOccurrencesWith moduleTree (OverflowTokenIndex.ofModule moduleTree) options true
 
 def lineTextAtToken? (sourceMap : SyntaxTree.SourcePositionMap) (token : SyntaxTree.Token)
     : Option String :=
@@ -721,25 +752,24 @@ def lineWidthAtToken?
     : Option Nat :=
   (lineTextAtToken? sourceMap token).map (·.length)
 
-def isolatedOverflowTokenIndex?
-    (sourceMap : SyntaxTree.SourcePositionMap) (tokens : List SyntaxTree.Token)
-    (occurrence : OverflowOccurrence)
+private def isolatedOverflowTokenIndex? (sourceMap : SyntaxTree.SourcePositionMap)
+    (lineTokens : List (SyntaxTree.Token × Nat)) (occurrence : OverflowOccurrence)
     : Option Nat :=
   let text := occurrence.text.trimAscii
   let matching :=
-    tokens.zipIdx.filter
+    lineTokens.filter
       fun (token, _) =>
         token.lexeme == text && sourceMap.lineNumberAt token.span.start == occurrence.line
   match matching with
   | [(_, index)] => some index
   | _ => none
 
-def isolatedTokenSourceLineOverflowed
+private def isolatedTokenSourceLineOverflowed
     (sourceMap formattedMap : SyntaxTree.SourcePositionMap)
-    (sourceTokens formattedTokens : List SyntaxTree.Token)
+    (sourceTokens : Array SyntaxTree.Token) (lineTokens : List (SyntaxTree.Token × Nat))
     (occurrence : OverflowOccurrence) (lineWidth : Nat)
     : Bool :=
-  match isolatedOverflowTokenIndex? formattedMap formattedTokens occurrence with
+  match isolatedOverflowTokenIndex? formattedMap lineTokens occurrence with
   | none => false
   | some index =>
       match sourceTokens[index]? with
@@ -749,7 +779,7 @@ def isolatedTokenSourceLineOverflowed
 
 private def overflowContainedInUnbreakableLineHead
     (formattedMap : SyntaxTree.SourcePositionMap)
-    (formattedTokens : List SyntaxTree.Token)
+    (lineTokens : List (SyntaxTree.Token × Nat))
     (atomicSpans : List SyntaxTree.Span)
     (lineEnders : OverflowLineEnders)
     (occurrence : OverflowOccurrence) (lineWidth : Nat)
@@ -764,7 +794,12 @@ private def overflowContainedInUnbreakableLineHead
     span.start == contentStart
     && spanWithLineEndersCovers lineEnders overflowStart contentStop span
   atomicSpans.any lineHeadCoversOverflow
-  || match formattedTokens.filter (tokenIntersects overflowStart contentStop) with
+  || match lineTokens.filterMap
+            (fun (token, _) =>
+              if tokenIntersects overflowStart contentStop token then
+                some token
+              else
+                none) with
       | [token] =>
           contentStop <= token.span.stop
           && (indentation.length + token.lexeme.length > lineWidth
@@ -792,9 +827,9 @@ def sourceCommentLineTexts (moduleTree : SyntaxTree.Module) : List String :=
         |>.filter fun line => !line.isEmpty
     | _ => []
 
-def commentOnlyOverflowMatchesSource
+private def commentOnlyOverflowMatchesSource
     (formattedMap : SyntaxTree.SourcePositionMap)
-    (formattedTokens : List SyntaxTree.Token)
+    (lineTokens : List (SyntaxTree.Token × Nat))
     (formattedSyntaxCommentSpans : List SyntaxTree.Span)
     (sourceCommentLineTexts : List String)
     (occurrence : OverflowOccurrence)
@@ -804,13 +839,13 @@ def commentOnlyOverflowMatchesSource
     positionAfter lineStart
       (occurrence.text.takeWhile SpaceRules.isHorizontalWhitespace).toString
   let contentStop := positionAfter lineStart occurrence.text.trimAsciiEnd.toString
-  (!formattedTokens.any (tokenIntersects lineStart contentStop)
+  (!lineTokens.any (fun (token, _) => tokenIntersects lineStart contentStop token)
     || formattedSyntaxCommentSpans.any (spanCovers contentStart contentStop))
   && sourceCommentLineTexts.contains occurrence.text.trimAscii.toString
 
 private def atomicSyntaxSourceLineOverflowed
     (sourceMap formattedMap : SyntaxTree.SourcePositionMap)
-    (sourceTokens formattedTokens : List SyntaxTree.Token)
+    (sourceTokens : Array SyntaxTree.Token) (lineTokens : List (SyntaxTree.Token × Nat))
     (formattedAtomicSpans : List SyntaxTree.Span)
     (lineEnders : OverflowLineEnders)
     (occurrence : OverflowOccurrence) (lineWidth : Nat)
@@ -825,7 +860,7 @@ private def atomicSyntaxSourceLineOverflowed
   | none => false
   | some span =>
       let indexes :=
-        formattedTokens.zipIdx.filterMap
+        lineTokens.filterMap
           fun (token, index) =>
             if span.start <= token.span.start
                 && token.span.stop <= span.stop
@@ -854,9 +889,9 @@ private def overflowCoveredBySpans
   let contentStop := positionAfter lineStart occurrence.text.trimAsciiEnd.toString
   spans.any (spanWithLineEndersCovers lineEnders overflowStart contentStop)
 
-def overflowShiftedWithUnbreakableLineHead
+private def overflowShiftedWithUnbreakableLineHead
     (sourceMap formattedMap : SyntaxTree.SourcePositionMap)
-    (sourceTokens formattedTokens : List SyntaxTree.Token)
+    (sourceTokens : Array SyntaxTree.Token) (lineTokens : List (SyntaxTree.Token × Nat))
     (unbreakableSpans : List SyntaxTree.Span)
     (occurrence : OverflowOccurrence) (lineWidth : Nat)
     : Bool :=
@@ -865,7 +900,7 @@ def overflowShiftedWithUnbreakableLineHead
     positionAfter lineStart
       (occurrence.text.takeWhile SpaceRules.isHorizontalWhitespace).toString
   let contentStop := positionAfter lineStart occurrence.text.trimAsciiEnd.toString
-  match formattedTokens.zipIdx.find?
+  match lineTokens.find?
           fun (token, _) =>
             contentStart <= token.span.start && token.span.start < contentStop with
   | none => false
@@ -886,58 +921,61 @@ def formattingSafetyExceptions (sourceModule formattedModule : SyntaxTree.Module
     else
       [.codeChanged]
   let overflowExceptions :=
+    let formattedTokenIndex := OverflowTokenIndex.ofModule formattedModule
     let formattedOccurrences :=
-      let occurrences := overflowOccurrencesWith formattedModule options false
-      if occurrences.isEmpty then
-        []
-      else
-        let sourceOverflowTexts :=
-          (overflowOccurrencesWith sourceModule options false).map
-            fun occurrence =>
-              occurrence.text.trimAscii
-        occurrences.filter
-          fun occurrence =>
-            !sourceOverflowTexts.contains occurrence.text.trimAscii
+      overflowOccurrencesWith formattedModule formattedTokenIndex options false
     if formattedOccurrences.isEmpty then
       []
     else
-      let sourceMap := SyntaxTree.SourcePositionMap.ofString sourceModule.source
-      let formattedMap := SyntaxTree.SourcePositionMap.ofString formattedModule.source
-      let sourceTokens := realTokens sourceModule
-      let formattedTokens := realTokens formattedModule
-      let indexedFormattedTokens := formattedTokens.toArray
-      let formattedAtomicSpans := indivisibleOverflowSpans formattedModule.tree
-      let formattedAttachedSuffixHeadSpans :=
-        attachedSuffixApplicationHeadSpans formattedModule.tree
-      let formattedUnbreakableOriginalSpans :=
-        unbreakableOriginalSpans formattedModule.tree
-      let formattedSyntaxCommentSpans := formattedModule.tree.syntaxCommentSpans
-      let sourceCommentLineTexts := sourceCommentLineTexts sourceModule
-      formattedOccurrences.filterMap
-        fun occurrence =>
-          let lineStart := formattedMap.fileMap.lineStart occurrence.line
-          let contentStop := positionAfter lineStart occurrence.text.trimAsciiEnd.toString
-          let lineEnders := overflowLineEnders indexedFormattedTokens contentStop
-          if overflowCoveredBySpans formattedMap formattedUnbreakableOriginalSpans
-                lineEnders occurrence options.lineWidth
-              || overflowShiftedWithUnbreakableLineHead sourceMap formattedMap
-                  sourceTokens formattedTokens formattedUnbreakableOriginalSpans
-                  occurrence options.lineWidth
-              || overflowContainedInUnbreakableLineHead formattedMap formattedTokens
-                  formattedAtomicSpans lineEnders occurrence options.lineWidth
-              || overflowCoveredBySpans formattedMap formattedAttachedSuffixHeadSpans
+      let sourceTokenIndex := OverflowTokenIndex.ofModule sourceModule
+      let sourceOverflowTexts :=
+        (overflowOccurrencesWith sourceModule sourceTokenIndex options false).map
+          fun occurrence => occurrence.text.trimAscii
+      let newOccurrences :=
+        formattedOccurrences.filter
+          fun occurrence =>
+            !sourceOverflowTexts.contains occurrence.text.trimAscii
+      if newOccurrences.isEmpty then
+        []
+      else
+        let sourceMap := SyntaxTree.SourcePositionMap.ofString sourceModule.source
+        let formattedMap := SyntaxTree.SourcePositionMap.ofString formattedModule.source
+        let sourceTokens := sourceTokenIndex.tokens
+        let formattedAtomicSpans := indivisibleOverflowSpans formattedModule.tree
+        let formattedAttachedSuffixHeadSpans :=
+          attachedSuffixApplicationHeadSpans formattedModule.tree
+        let formattedUnbreakableOriginalSpans :=
+          unbreakableOriginalSpans formattedModule.tree
+        let formattedSyntaxCommentSpans := formattedModule.tree.syntaxCommentSpans
+        let sourceCommentLineTexts := sourceCommentLineTexts sourceModule
+        newOccurrences.filterMap
+          fun occurrence =>
+            let lineStart := formattedMap.fileMap.lineStart occurrence.line
+            let lineStop := formattedMap.fileMap.lineStart (occurrence.line + 1)
+            let lineTokens := formattedTokenIndex.intersecting lineStart lineStop
+            let contentStop :=
+              positionAfter lineStart occurrence.text.trimAsciiEnd.toString
+            let lineEnders := overflowLineEnders formattedTokenIndex.tokens contentStop
+            if overflowCoveredBySpans formattedMap formattedUnbreakableOriginalSpans
                   lineEnders occurrence options.lineWidth
-              || commentOnlyOverflowMatchesSource formattedMap formattedTokens
-                  formattedSyntaxCommentSpans sourceCommentLineTexts occurrence
-              || isolatedTokenSourceLineOverflowed sourceMap formattedMap
-                  sourceTokens formattedTokens occurrence options.lineWidth then
-            none
-          else if atomicSyntaxSourceLineOverflowed sourceMap formattedMap sourceTokens
-                    formattedTokens formattedAtomicSpans lineEnders occurrence
-                    options.lineWidth then
-            none
-          else
-            some <| FormattingException.lineOverflow occurrence
+                || overflowShiftedWithUnbreakableLineHead sourceMap formattedMap
+                    sourceTokens lineTokens formattedUnbreakableOriginalSpans
+                    occurrence options.lineWidth
+                || overflowContainedInUnbreakableLineHead formattedMap lineTokens
+                    formattedAtomicSpans lineEnders occurrence options.lineWidth
+                || overflowCoveredBySpans formattedMap formattedAttachedSuffixHeadSpans
+                    lineEnders occurrence options.lineWidth
+                || commentOnlyOverflowMatchesSource formattedMap lineTokens
+                    formattedSyntaxCommentSpans sourceCommentLineTexts occurrence
+                || isolatedTokenSourceLineOverflowed sourceMap formattedMap
+                    sourceTokens lineTokens occurrence options.lineWidth then
+              none
+            else if atomicSyntaxSourceLineOverflowed sourceMap formattedMap
+                      sourceTokens lineTokens formattedAtomicSpans lineEnders occurrence
+                      options.lineWidth then
+              none
+            else
+              some <| FormattingException.lineOverflow occurrence
   codeExceptions ++ overflowExceptions
 
 def missingRuleExceptions (sourceModule : SyntaxTree.Module) : List FormattingException :=
