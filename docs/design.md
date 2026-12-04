@@ -900,6 +900,10 @@ theorem theoremArrowChain (h : HypothesisWithEnoughCharactersForLayoutTesting)
   exact proof
 ```
 
+An identifier longer than the width limit may keep `:= by` on its line when
+the line contains only the identifier, any immediately attached closing
+delimiters, and the declaration's proof introducer.
+
 The source text of theorem proof values and nested proof bodies is preserved.
 Their surrounding declarations and structure instances remain structural when
 the parser exposes those proof subtrees separately. Equation blocks whose parser

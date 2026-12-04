@@ -2099,8 +2099,11 @@ breakable. That suffix-owned application head is directly exempt because no rule
 separate its prefix and head. Parser-described spaced tactics retain a breakpoint before
 their application operand and therefore need no corresponding diagnostic exemption.
 An indivisible unit may be followed immediately by any sequence of tokens in the
-diagnostic's excluded line-ender set. The set contains closing delimiters, commas, and
-semicolons.
+diagnostic's excluded line-ender set. The set contains closing delimiters, commas,
+semicolons, and `:=`.
+A line is also exempt when it consists of an identifier longer than the width
+limit, any closing delimiters attached to it, and `:= by`. The checker confirms
+that `by` introduces the parsed declaration value.
 A type continuation line containing only its colon and a single identifier is
 also exempt, with one optional opening `(` between them. The checker verifies
 that the colon belongs to a type annotation and the rest of the line is

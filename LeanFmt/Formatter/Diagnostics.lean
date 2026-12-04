@@ -734,6 +734,51 @@ private def hasOnlyHorizontalWhitespaceBetween (source : String)
     : Bool :=
   (SyntaxTree.sourceText source start stop).all SpaceRules.isHorizontalWhitespace
 
+private partial def declarationProofIntroducers (syntaxTree : Syntax)
+    (positions : Std.HashSet Nat := {})
+    : Std.HashSet Nat :=
+  match syntaxTree with
+  | .node _ kind children =>
+      let positions :=
+        if kind == `Lean.Parser.Command.declValSimple
+            && syntaxTree[1].isOfKind `Lean.Parser.Term.byTactic then
+          match syntaxTree[1][0].getPos? with
+          | some position => positions.insert position.byteIdx
+          | none => positions
+        else
+          positions
+      children.foldl (fun positions child => declarationProofIntroducers child positions)
+        positions
+  | _ => positions
+
+private def isOverlongDeclarationProofLine
+    (source : String) (tokenIndex : OverflowTokenIndex) (lineWidth : Nat)
+    (introducers : Thunk (Std.HashSet Nat)) (lineStart contentStop : String.Pos.Raw)
+    : Bool :=
+  let horizontal := hasOnlyHorizontalWhitespaceBetween source
+  match tokenIndex.intersecting lineStart contentStop with
+  | (name, _) :: suffix =>
+      let (closers, rest) :=
+        suffix.span
+          fun (token, _) =>
+            SpaceRules.isDelimiterCloserToken token.lexeme
+            && excludedOverflowLineEnders.contains token.lexeme
+      match rest with
+      | [(assignment, _), (byKeyword, _)] =>
+          let last := (closers.getLast?.map (·.1)).getD name
+          name.role == .ident
+          && lineWidth < name.lexeme.length
+          && horizontal lineStart name.span.start
+          && tokensAreAdjacentAfter name.span.stop (closers.map (·.1))
+          && assignment.lexeme == ":="
+          && horizontal last.span.stop assignment.span.start
+          && byKeyword.lexeme == "by"
+          && horizontal assignment.span.stop byKeyword.span.start
+          && byKeyword.span.stop == contentStop
+          && introducers.get.contains byKeyword.span.start.byteIdx
+      | _ => false
+  | [] => false
+
 private def isSingleIdentifierTypeLine (source : String) (tokenIndex : OverflowTokenIndex)
     (typeColons : Thunk (Std.HashSet Nat)) (lineStart contentStop : String.Pos.Raw)
     : Bool :=
@@ -807,6 +852,8 @@ private def overflowOccurrencesWith
       []
   let typeColons := Thunk.mk fun _ => typeAnnotationColons moduleTree.tree
   let namespaceKeywords := Thunk.mk fun _ => namespaceCommandKeywords moduleTree.tree
+  let proofIntroducers :=
+    Thunk.mk fun _ => declarationProofIntroducers moduleTree.rawSyntax
   let rec loop (lineNumber : Nat) (lineStart : String.Pos.Raw)
       : List String → List OverflowOccurrence
     | [] => []
@@ -815,7 +862,8 @@ private def overflowOccurrencesWith
         let remaining := loop (lineNumber + 1) nextLineStart rest
         let overflowStart :=
           positionAfter lineStart (line.take options.lineWidth).toString
-        let contentStop := positionAfter lineStart line.trimAsciiEnd.toString
+        let trimmedEnd := line.trimAsciiEnd
+        let contentStop := positionAfter lineStart trimmedEnd.toString
         let contentWidth :=
           line.toList.dropWhile (fun char => char == ' ' || char == '\t') |>.length
         let content := line.trimAsciiStart
@@ -826,6 +874,9 @@ private def overflowOccurrencesWith
             && !((content.startsWith "open" || content.startsWith "export")
                   && isNamespaceHeadLine moduleTree.source tokenIndex namespaceKeywords
                       lineStart contentStop)
+            && !(trimmedEnd.endsWith "by"
+                  && isOverlongDeclarationProofLine moduleTree.source tokenIndex
+                      options.lineWidth proofIntroducers lineStart contentStop)
             && !overflowIsExempt
                   ((tokenIndex.intersecting overflowStart contentStop).map (·.1))
                   (overflowLineEnders tokenIndex.tokens contentStop) indivisibleSpans

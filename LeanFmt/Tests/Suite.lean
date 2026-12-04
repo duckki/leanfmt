@@ -16671,6 +16671,34 @@ def assertNamespaceHeadOverflow (env : Lean.Environment) : IO Unit := do
   assertEq "extra names, members, and comments remain subject to the width check" "3"
     (toString (Formatter.Diagnostics.overflowOccurrences otherModule).length)
 
+def assertDeclarationProofSuffixOverflow (env : Lean.Environment) : IO Unit := do
+  let name := "Example." ++ String.ofList (List.replicate 87 'x')
+  let fittingName := "Example." ++ String.ofList (List.replicate 76 'x')
+  let source := s!"theorem proofSuffix : (predicate {name}) :=\n  by\n    exact proof\n"
+  let result ← Formatter.formatSourceWithEnvDetailed env source "proof-suffix.lean"
+  assertTrue "the declaration proof formats without fallback" (!result.fellBack)
+  assertTextContains "the overlong name keeps the declaration proof suffix"
+    result.formatted s!"{name}) := by\n"
+  let before ← SyntaxTree.parseModuleStringWithEnv env source "proof-suffix-source.lean"
+  let after ←
+    SyntaxTree.parseModuleStringWithEnv env result.formatted "proof-suffix-output.lean"
+  assertTrue "the standalone check exempts the declaration proof suffix"
+    (Formatter.Diagnostics.overflowOccurrences after).isEmpty
+  assertTrue "the format check exempts the declaration proof suffix"
+    (Formatter.Diagnostics.formattingSafetyExceptions before after).isEmpty
+  let otherLines :=
+    s!"theorem fits : (predicate\n      {fittingName}) := by\n  exact proof\n"
+    ++ s!"theorem movablePrefix : (\n      predicate {name}) := by\n  exact proof\n"
+    ++ s!"theorem inlineProof : (predicate\n      {name}) := by exact proof\n"
+    ++ s!"theorem withComment : (predicate\n      {name}) := /- comment -/ by\n  exact proof\n"
+    ++ s!"theorem spacedCloser : (predicate\n      {name} ) := by\n  exact proof\n"
+    ++ s!"def localProof :=\n  let h : (predicate\n      {name}) := by\n    exact proof\n  h\n"
+  let otherModule ←
+    SyntaxTree.parseModuleStringWithEnv env otherLines "other-proof-suffix-lines.lean"
+  assertEq
+    "the exemption requires an overlong identifier and its declaration proof suffix" "6"
+    (toString (Formatter.Diagnostics.overflowOccurrences otherModule).length)
+
 def assertInheritedOverflowKeepsOtherDiagnostics (env : Lean.Environment) : IO Unit := do
   let arguments := String.intercalate " " (List.replicate 12 "argument")
   let source := s!"def inheritedOverflow := function {arguments}\ndef value := 0\n"
@@ -24353,6 +24381,7 @@ def runCliAndArchitectureTests (env projectSyntaxEnv : Lean.Environment) : IO Un
   assertFormattingExceptionChecks projectSyntaxEnv
   assertSingleIdentifierTypeLineOverflow env
   assertNamespaceHeadOverflow env
+  assertDeclarationProofSuffixOverflow env
   assertInheritedOverflowKeepsOtherDiagnostics env
   assertDiagnosticChecksReusePerFileModules env
   assertCliChecksStillFormatUnlessCheck env loader
