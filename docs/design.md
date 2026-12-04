@@ -1920,6 +1920,9 @@ match veryLongFunctionName child children additionalArgumentOne
 | _ :: rest => rest.length
 ```
 
+A named match keeps the name beside `match`. When the discriminant wraps at
+the name boundary, its `:` aligns under the name, as in a named `cases` target.
+
 When the discriminant is itself a match, the outer `with` returns to the outer
 match base instead of remaining on the final inner alternative:
 

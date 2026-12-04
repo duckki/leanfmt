@@ -4049,7 +4049,8 @@ def regroupRawNode
     .node (.raw kind) (flattenCommandBinderChildren children)
   else if kind == `Lean.Parser.Command.initialize then
     (regroupInitialize? children).getD <| .node (.raw kind) children
-  else if kind == `Lean.Parser.Tactic.elimTarget then
+  else if kind == `Lean.Parser.Tactic.elimTarget
+          || kind == `Lean.Parser.Term.matchDiscr then
     (regroupNamedDiscriminant? children).getD <| .node (.raw kind) children
   else if kind == `Lean.Parser.Tactic.cases then
     .node (.raw kind) ((regroupCasesChildren children).getD children)

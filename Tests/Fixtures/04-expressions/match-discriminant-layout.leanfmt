@@ -12,6 +12,29 @@ def longMatchDiscriminant (child : Nat) (children : List Nat) : Nat :=
           additionalArgumentTwo with
   | [] => 0
   | _ :: rest => rest.length
+
+namespace FormatterExamples.ControlFlow.Matches.NamedDiscriminant.LongName
+def choose (first second third fourth : Nat) : Option Nat :=
+  some (first + second + third + fourth)
+end FormatterExamples.ControlFlow.Matches.NamedDiscriminant.LongName
+
+def fittingNamedMatch (value : Option Nat) : Nat :=
+  match _computed : value with
+  | some value => value
+  | none => 0
+
+def namedMatch (first second third fourth : Nat) : Nat :=
+  match _computed : _root_.FormatterExamples.ControlFlow.Matches.NamedDiscriminant.LongName.choose first second third fourth with
+  | some value => value
+  | none => 0
+
+def namedMatchInDo (first second third fourth : Nat) : IO Nat := do
+  if first = 0 then
+    match _computed : _root_.FormatterExamples.ControlFlow.Matches.NamedDiscriminant.LongName.choose first second third fourth with
+    | some value => return value
+    | none => return 0
+  else
+    return first
 -----------------------------------------------------------------------------------------
 -- leanfmt: expected output below (DO NOT EDIT)
 -----------------------------------------------------------------------------------------
@@ -28,3 +51,30 @@ def longMatchDiscriminant (child : Nat) (children : List Nat) : Nat :=
           additionalArgumentTwo with
   | [] => 0
   | _ :: rest => rest.length
+
+namespace FormatterExamples.ControlFlow.Matches.NamedDiscriminant.LongName
+def choose (first second third fourth : Nat) : Option Nat :=
+  some (first + second + third + fourth)
+end FormatterExamples.ControlFlow.Matches.NamedDiscriminant.LongName
+
+def fittingNamedMatch (value : Option Nat) : Nat :=
+  match _computed : value with
+  | some value => value
+  | none => 0
+
+def namedMatch (first second third fourth : Nat) : Nat :=
+  match _computed
+        : _root_.FormatterExamples.ControlFlow.Matches.NamedDiscriminant.LongName.choose
+            first second third fourth with
+  | some value => value
+  | none => 0
+
+def namedMatchInDo (first second third fourth : Nat) : IO Nat := do
+  if first = 0 then
+    match _computed
+          : _root_.FormatterExamples.ControlFlow.Matches.NamedDiscriminant.LongName.choose
+              first second third fourth with
+    | some value => return value
+    | none => return 0
+  else
+    return first
