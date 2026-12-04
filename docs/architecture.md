@@ -2112,8 +2112,9 @@ limit, any closing delimiters attached to it, and `:= by`. The checker confirms
 that `by` introduces the parsed declaration value.
 A type continuation line containing only its colon and a single identifier is
 also exempt, with one optional opening `(` between them. The checker verifies
-that the colon belongs to a type annotation and the rest of the line is
-horizontal whitespace.
+that the colon belongs to a type annotation. An already-overflowing
+`: TypeName` line can keep a final `:=` when it belongs to the parsed
+declaration. Both forms allow horizontal whitespace around those tokens.
 An `open` or `export` line containing only the keyword, one namespace identifier,
 and an optional opening `(` is exempt too. The checker recognizes the keyword
 from the parsed syntax and checks the complete physical line.
