@@ -2380,8 +2380,8 @@ def assertOpenCommandListBreaksFromCommandBase (env : Lean.Environment) : IO Uni
     "open HexPolyZMathlib (\n"
     ++ "  toPolynomial coeff_toPolynomial toPolynomial_add toPolynomial_sub "
     ++ "toPolynomial_mul toPolynomial_C\n"
-    ++ "    equiv\n"
-    ++ "  )\n"
+    ++ "  equiv\n"
+    ++ ")\n"
   let openOnlyResult ←
     Formatter.formatSourceWithEnvDetailed env openOnlySource
       "open-only-command-list.lean" { lineWidth := 100 }
@@ -16640,6 +16640,28 @@ def assertSingleIdentifierTypeLineOverflow (env : Lean.Environment) : IO Unit :=
   assertEq "the exemption requires a type colon without other syntax or comments" "3"
     (toString (Formatter.Diagnostics.overflowOccurrences otherModule options).length)
 
+def assertNamespaceHeadOverflow (env : Lean.Environment) : IO Unit := do
+  let name := "_root_.Namespace." ++ String.ofList (List.replicate 69 'x')
+  let source := s!"open {name}\nopen {name} (witness)\nexport {name} (witness)\n"
+  let expected :=
+    s!"open {name}\nopen {name} (\n  witness\n)\nexport {name} (\n  witness\n)\n"
+  let result ← Formatter.formatSourceWithEnvDetailed env source "namespace-head.lean"
+  assertTrue "long namespace commands format without fallback" (!result.fellBack)
+  assertEq "open and export keep their heads together" expected result.formatted
+  let before ← SyntaxTree.parseModuleStringWithEnv env source "namespace-head-source.lean"
+  let after ←
+    SyntaxTree.parseModuleStringWithEnv env result.formatted "namespace-head-output.lean"
+  assertTrue "the standalone check exempts namespace heads"
+    (Formatter.Diagnostics.overflowOccurrences after).isEmpty
+  assertTrue "the format check exempts namespace heads"
+    (Formatter.Diagnostics.formattingSafetyExceptions before after).isEmpty
+  let otherLines :=
+    s!"open {name} Other\nexport {name} (witness)\nopen {name} -- comment\n"
+  let otherModule ←
+    SyntaxTree.parseModuleStringWithEnv env otherLines "namespace-head-with-suffix.lean"
+  assertEq "extra names, members, and comments remain subject to the width check" "3"
+    (toString (Formatter.Diagnostics.overflowOccurrences otherModule).length)
+
 def assertInheritedOverflowKeepsOtherDiagnostics (env : Lean.Environment) : IO Unit := do
   let arguments := String.intercalate " " (List.replicate 12 "argument")
   let source := s!"def inheritedOverflow := function {arguments}\ndef value := 0\n"
@@ -24321,6 +24343,7 @@ def runCliAndArchitectureTests (env projectSyntaxEnv : Lean.Environment) : IO Un
   assertRecursiveWorkerChecksTargetToolchain
   assertFormattingExceptionChecks projectSyntaxEnv
   assertSingleIdentifierTypeLineOverflow env
+  assertNamespaceHeadOverflow env
   assertInheritedOverflowKeepsOtherDiagnostics env
   assertDiagnosticChecksReusePerFileModules env
   assertCliChecksStillFormatUnlessCheck env loader

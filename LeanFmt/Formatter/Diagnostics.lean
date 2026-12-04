@@ -744,6 +744,48 @@ private def isSingleIdentifierTypeLine (source : String) (tokenIndex : OverflowT
       && typeColons.get.contains colon.span.start.byteIdx
   | _ => false
 
+private partial def namespaceCommandKeywords (tree : SyntaxTree.Tree)
+    (positions : Std.HashSet Nat := {})
+    : Std.HashSet Nat :=
+  match tree with
+  | .node kind children =>
+      let positions :=
+        match syntaxNodeKind? kind with
+        | some `Lean.Parser.Command.open
+        | some `Lean.Parser.Command.export
+        | some `Lean.Parser.Term.open
+        | some `Lean.Parser.Tactic.open =>
+            match tree.firstToken? with
+            | some keyword => positions.insert keyword.span.start.byteIdx
+            | none => positions
+        | _ => positions
+      children.foldl (fun positions child => namespaceCommandKeywords child positions)
+        positions
+  | _ => positions
+
+private def isNamespaceHeadLine (source : String) (tokenIndex : OverflowTokenIndex)
+    (keywords : Thunk (Std.HashSet Nat)) (lineStart contentStop : String.Pos.Raw)
+    : Bool :=
+  let horizontal :=
+    fun start stop =>
+      (SyntaxTree.sourceText source start stop).all
+        (fun char => char == ' ' || char == '\t')
+  match tokenIndex.intersecting lineStart contentStop with
+  | (keyword, _) :: (name, _) :: rest =>
+      (keyword.lexeme == "open" || keyword.lexeme == "export")
+      && name.role == .ident
+      && horizontal lineStart keyword.span.start
+      && horizontal keyword.span.stop name.span.start
+      && (match rest with
+          | [] => name.span.stop == contentStop
+          | [(left, _)] =>
+              left.lexeme == "("
+              && left.span.stop == contentStop
+              && horizontal name.span.stop left.span.start
+          | _ => false)
+      && keywords.get.contains keyword.span.start.byteIdx
+  | _ => false
+
 private def overflowOccurrencesWith
     (moduleTree : SyntaxTree.Module) (tokenIndex : OverflowTokenIndex) (options : Options)
     (allowMovableLayoutExemptions : Bool)
@@ -754,6 +796,7 @@ private def overflowOccurrencesWith
     else
       []
   let typeColons := Thunk.mk fun _ => typeAnnotationColons moduleTree.tree
+  let namespaceKeywords := Thunk.mk fun _ => namespaceCommandKeywords moduleTree.tree
   let rec loop (lineNumber : Nat) (lineStart : String.Pos.Raw)
       : List String → List OverflowOccurrence
     | [] => []
@@ -765,9 +808,13 @@ private def overflowOccurrencesWith
         let contentStop := positionAfter lineStart line.trimAsciiEnd.toString
         let contentWidth :=
           line.toList.dropWhile (fun char => char == ' ' || char == '\t') |>.length
+        let content := line.trimAsciiStart
         if options.lineWidth < line.length
-            && !(line.trimAsciiStart.startsWith ":"
+            && !(content.startsWith ":"
                   && isSingleIdentifierTypeLine moduleTree.source tokenIndex typeColons
+                      lineStart contentStop)
+            && !((content.startsWith "open" || content.startsWith "export")
+                  && isNamespaceHeadLine moduleTree.source tokenIndex namespaceKeywords
                       lineStart contentStop)
             && !overflowIsExempt
                   ((tokenIndex.intersecting overflowStart contentStop).map (·.1))

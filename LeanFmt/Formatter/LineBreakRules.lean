@@ -944,17 +944,10 @@ def quantifierIdentifierSequence (context : RuleContext) : Bool :=
 def binderIdentifierSequence (context : RuleContext) : Bool :=
   groupedBinderIdentifierSequence context || quantifierIdentifierSequence context
 
-def exportIdentifierList (context : RuleContext) : Bool :=
-  match context.ancestors with
-  | parent :: _ =>
-      parent.rawKind? == some `Lean.Parser.Command.export && parent.childIndex == 3
-  | _ => false
-
 def openIdentifierList (context : RuleContext) : Bool :=
   match context.ancestors with
   | parent :: _ =>
-      (parent.rawKind? == some `Lean.Parser.Command.openSimple && parent.childIndex == 0)
-      || (parent.rawKind? == some `Lean.Parser.Command.openOnly && parent.childIndex == 2)
+      parent.rawKind? == some `Lean.Parser.Command.openSimple && parent.childIndex == 0
   | _ => false
 
 def commandAttributeIdentifierList (context : RuleContext) : Bool :=
@@ -1897,10 +1890,7 @@ def binderIdentifierBreaks (context : RuleContext) (segment : Segment)
 
 def openIdentifierBreaks (context : RuleContext) (segment : Segment) : List BreakPoint :=
   if openIdentifierList context then
-    match nonemptyChildIndexes segment with
-    | [] => []
-    | [_] => []
-    | _ :: rest => rest.filterMap fun index => boundaryBreak? segment index 1
+    childBoundaryBreaks segment 1
   else
     []
 
@@ -1974,12 +1964,9 @@ def matchDiscriminantsFollowMotive (context : RuleContext) : Bool :=
             parent.segment.parentChild? index
             |>.any (treeContainsRawKind `Lean.Parser.Term.motive)
 
-def exportItemBreaks (context : RuleContext) (segment : Segment) : List BreakPoint :=
-  if exportIdentifierList context then
-    match nonemptyChildIndexes segment with
-    | [] => []
-    | [_] => []
-    | _ :: rest => rest.filterMap fun index => boundaryBreak? segment index 0
+def namespaceMemberBreaks (context : RuleContext) (segment : Segment) : List BreakPoint :=
+  if parentIsNodeKind context .namespaceMemberList then
+    childBoundaryBreaks segment 0
   else
     []
 
@@ -2067,20 +2054,6 @@ def configEntrySequenceBreaks (context : RuleContext) (segment : Segment)
         rest.filterMap fun index => boundaryBreak? segment index 0
   else
     []
-
-def exportBreaks (_context : RuleContext) (segment : Segment) : List BreakPoint :=
-  let listBreak :=
-    match boundaryBreak? segment 3 1 with
-    | some breakPoint => [breakPoint]
-    | none => []
-  let closeBreak :=
-    match (nonemptyChildIndexes segment).getLast? with
-    | some index =>
-        match boundaryBreak? segment index 0 with
-        | some breakPoint => [breakPoint]
-        | none => []
-    | none => []
-  listBreak ++ closeBreak
 
 /-! ### Applications, signatures, and binders -/
 
@@ -3051,10 +3024,16 @@ def structureDerivingRule : LineBreakRule :=
     breakPoints := structureDerivingBreaks
   }
 
-def exportRule : LineBreakRule :=
+def namespaceMemberClauseRule : LineBreakRule :=
+  { name := "namespaceMemberClause", inheritBase := fun _ _ => true }
+
+def namespaceMemberListRule : LineBreakRule :=
   {
-    name := "export"
-    breakPoints := exportBreaks
+    name := "namespaceMemberList"
+    inheritBase := fun _ _ => true
+    roundUpBaseIndentation := true
+    formatOriginalChildLeadingBoundary := fun _ _ index => index == 1
+    breakPoints := fun _ segment => delimitedCollectionBreaks segment true
   }
 
 def assertNotExistsRule : LineBreakRule :=
@@ -3727,7 +3706,7 @@ def nullBreaks (context : RuleContext) (segment : Segment) : List BreakPoint :=
   ++ commandAttributeIdentifierBreaks context segment
   ++ allowUnusedTacticIdentifierBreaks context segment
   ++ assertNotExistsIdentifierBreaks context segment
-  ++ exportItemBreaks context segment
+  ++ namespaceMemberBreaks context segment
   ++ doSeqItemBreaks context segment
   ++ doSeqSemicolonBreaks context segment
   ++ infixAlternativeBreaks context segment
@@ -3786,7 +3765,7 @@ def nullRule : LineBreakRule :=
         || !(commandAttributeIdentifierBreaks context segment).isEmpty
         || !(allowUnusedTacticIdentifierBreaks context segment).isEmpty
         || !(assertNotExistsIdentifierBreaks context segment).isEmpty
-        || !(exportItemBreaks context segment).isEmpty
+        || !(namespaceMemberBreaks context segment).isEmpty
         || !(infixAlternativeBreaks context segment).isEmpty
         || !(nestedStructInstFieldEquationBreaks context segment).isEmpty
     inheritBase :=
@@ -4770,7 +4749,10 @@ partial def ruleFor : SyntaxTree.Tree → Option LineBreakRule
   | .node (.raw `Lean.Parser.Command.sectionHeader) _ => some defaultRule
   | .node (.raw `Lean.Parser.Command.namespace) _ => some defaultRule
   | .node (.raw `Lean.Parser.Command.end) _ => some defaultRule
-  | .node (.raw `Lean.Parser.Command.open) _ => some transparentRule
+  | .node .namespaceMemberClause _ => some namespaceMemberClauseRule
+  | .node .namespaceMemberList _ => some namespaceMemberListRule
+  | .node (.raw `Lean.Parser.Command.open) _
+  | .node (.raw `Lean.Parser.Command.export) _ => some transparentRule
   | .node (.raw `Lean.Parser.Command.openSimple) _ => some defaultRule
   | .node (.raw `Lean.Parser.Command.openScoped) _ => some defaultRule
   | .node (.raw `Lean.Parser.Command.openOnly) _ => some defaultRule
@@ -5343,7 +5325,6 @@ partial def ruleFor : SyntaxTree.Tree → Option LineBreakRule
   | .node .parserOwnedHeader _ => some parserOwnedHeaderRule
   | .node .parserOwnedBody _ => some parserOwnedBodyRule
   | .node .matchHeader _ => some matchHeaderRule
-  | .node (.raw `Lean.Parser.Command.export) _ => some exportRule
   | .node .definition _ => some definitionRule
   | .node (.raw `Lean.Parser.Command.definition) _ => some rawDefinitionRule
   | .node (.raw `Lean.Parser.Command.theorem) _ => some theoremRule

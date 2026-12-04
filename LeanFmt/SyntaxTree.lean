@@ -94,6 +94,8 @@ inductive NodeKind where
   | modifiedDeclaration
   | declarationHeader
   | signatureParameters
+  | namespaceMemberClause
+  | namespaceMemberList
   | macroPattern
   | structureHeader
   | structureConstructor
@@ -145,6 +147,8 @@ def nodeKindName : NodeKind → String
   | .modifiedDeclaration => "LeanFmt.SyntaxTree.NodeKind.modifiedDeclaration"
   | .declarationHeader => "LeanFmt.SyntaxTree.NodeKind.declarationHeader"
   | .signatureParameters => "LeanFmt.SyntaxTree.NodeKind.signatureParameters"
+  | .namespaceMemberClause => "LeanFmt.SyntaxTree.NodeKind.namespaceMemberClause"
+  | .namespaceMemberList => "LeanFmt.SyntaxTree.NodeKind.namespaceMemberList"
   | .macroPattern => "LeanFmt.SyntaxTree.NodeKind.macroPattern"
   | .structureHeader => "LeanFmt.SyntaxTree.NodeKind.structureHeader"
   | .structureConstructor => "LeanFmt.SyntaxTree.NodeKind.structureConstructor"
@@ -4016,6 +4020,9 @@ private def flattenCommandBinderChildren (children : Array Tree) : Array Tree :=
       children.pop ++ binders
   | _ => children
 
+private def namespaceMemberClause (name left members right : Tree) : Tree :=
+  .node .namespaceMemberClause #[name, .node .namespaceMemberList #[left, members, right]]
+
 def regroupRawNode
     (parserLayout : ParserLayout.Facts)
     (regroupSpacedApplications : Bool)
@@ -4027,6 +4034,15 @@ def regroupRawNode
     | _ => .node (.raw kind) children
   else if kind == `null then
     (regroupDerivingClause? children).getD <| .node (.raw kind) children
+  else if kind == `Lean.Parser.Command.openOnly then
+    match children with
+    | #[name, left, members, right] => namespaceMemberClause name left members right
+    | _ => .node (.raw kind) children
+  else if kind == `Lean.Parser.Command.export then
+    match children with
+    | #[keyword, name, left, members, right] =>
+        .node (.raw kind) #[keyword, namespaceMemberClause name left members right]
+    | _ => .node (.raw kind) children
   else if kind == `Lean.Parser.Command.variable
           || kind == `Lean.Parser.Command.include
           || kind == `Lean.Parser.Command.omit then

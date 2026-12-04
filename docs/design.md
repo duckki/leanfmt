@@ -451,6 +451,12 @@ open CategoryTheory ModuleCat MonoidalCategory Limits Functor.LaxMonoidal
   Functor.OplaxMonoidal TensorProduct
 ```
 
+Plain `open` keeps its first namespace on the keyword line. Selective `open`
+and `export` keep the keyword, namespace, and opening `(` together. A wrapped
+member list indents one level, and its closing `)` aligns with the command.
+A line consisting of the keyword, namespace, and optional `(` may exceed the
+width limit.
+
 `grind_pattern` keeps each constraint in a multiline `where` clause on its own
 line; joining two constraints would change the command's syntax:
 

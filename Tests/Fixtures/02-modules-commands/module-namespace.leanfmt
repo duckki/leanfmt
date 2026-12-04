@@ -3,6 +3,34 @@ import Init
 namespace Example
 
 end Example
+
+namespace FormatterExamples.Commands.OpenDeclarations.DeeplyQualifiedNamespace.LayoutCase
+def witness : Nat := 1
+def other : Nat := 2
+end FormatterExamples.Commands.OpenDeclarations.DeeplyQualifiedNamespace.LayoutCase
+
+section
+open _root_.FormatterExamples.Commands.OpenDeclarations.DeeplyQualifiedNamespace.LayoutCase
+example : witness = 1 := rfl
+end
+
+section
+open _root_.FormatterExamples.Commands.OpenDeclarations.DeeplyQualifiedNamespace.LayoutCase (witness)
+example : witness = 1 := rfl
+end
+
+section
+open _root_.FormatterExamples.Commands.OpenDeclarations.DeeplyQualifiedNamespace.LayoutCase hiding other
+example : witness = 1 := rfl
+end
+
+section
+open _root_.FormatterExamples.Commands.OpenDeclarations.DeeplyQualifiedNamespace.LayoutCase renaming witness → renamed
+example : renamed = 1 := rfl
+end
+
+export _root_.FormatterExamples.Commands.OpenDeclarations.DeeplyQualifiedNamespace.LayoutCase (witness)
+example : witness = 1 := rfl
 -----------------------------------------------------------------------------------------
 -- leanfmt: expected output below (DO NOT EDIT)
 -----------------------------------------------------------------------------------------
@@ -11,3 +39,37 @@ import Init
 namespace Example
 
 end Example
+
+namespace FormatterExamples.Commands.OpenDeclarations.DeeplyQualifiedNamespace.LayoutCase
+def witness : Nat := 1
+def other : Nat := 2
+end FormatterExamples.Commands.OpenDeclarations.DeeplyQualifiedNamespace.LayoutCase
+
+section
+open _root_.FormatterExamples.Commands.OpenDeclarations.DeeplyQualifiedNamespace.LayoutCase
+example : witness = 1 := rfl
+end
+
+section
+open _root_.FormatterExamples.Commands.OpenDeclarations.DeeplyQualifiedNamespace.LayoutCase (
+  witness
+)
+example : witness = 1 := rfl
+end
+
+section
+open _root_.FormatterExamples.Commands.OpenDeclarations.DeeplyQualifiedNamespace.LayoutCase
+      hiding other
+example : witness = 1 := rfl
+end
+
+section
+open _root_.FormatterExamples.Commands.OpenDeclarations.DeeplyQualifiedNamespace.LayoutCase
+      renaming witness → renamed
+example : renamed = 1 := rfl
+end
+
+export _root_.FormatterExamples.Commands.OpenDeclarations.DeeplyQualifiedNamespace.LayoutCase (
+  witness
+)
+example : witness = 1 := rfl
