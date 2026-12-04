@@ -261,6 +261,7 @@ structure LineBreakRule where
   formatOriginalChildLeadingBoundary : RuleContext → Segment → Nat → Bool :=
     fun _ _ _ => false
   keepPrefixWithChildFirstLine : RuleContext → Segment → Nat → Bool := fun _ _ _ => false
+  keepBaseOnPrefixBreak : Bool := false
   useExistingBreaks : RuleContext → Segment → Bool := fun _ _ => false
   mandatory : RuleContext → Segment → Bool := fun _ _ => false
   flow : RuleContext → Segment → Bool := fun _ _ => false
@@ -2197,6 +2198,7 @@ def applicationRule : LineBreakRule :=
     flow := fun _ _ => true
     keepPrefixWithChildFirstLine :=
       fun _ segment index => index == 1 && applicationHasNestedCollection segment
+    keepBaseOnPrefixBreak := true
     inheritBase :=
       fun context segment =>
         applicationIsInitializeValue context

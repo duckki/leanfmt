@@ -2887,6 +2887,7 @@ mutual
       (state : RenderState) (segment : LineBreakRules.Segment) (index : Nat)
       (child : SyntaxTree.Tree) (suffixStop? : Option Nat := none)
       (keepLeadingCommentWithPrefix : Bool := false)
+      (baseOverride? : Option SegmentBase := none)
       : Rendering RenderState := do
     let childLayoutFacts? := state.layoutFacts? >>= (·.child? index)
     let originalPlan? := originalPlanForTree state.source child childLayoutFacts?
@@ -3049,9 +3050,18 @@ mutual
             state
       | _, _ => state
     let scope := ChildRenderScope.capture state
+    let placed := state.withChildPlacement childSegment childPlan
+    let placed :=
+      match baseOverride? with
+      | some base =>
+          {
+            placed with
+              segmentBaseColumn := base.column, segmentIndentation := base.indentation
+          }
+      | none => placed
     let childState :=
       {
-        state.withChildPlacement childSegment childPlan with
+        placed with
           context := childContext
           layoutFacts? := childLayoutFacts?
           lineFitSuffixWidth := lineFitSuffix
@@ -3369,7 +3379,9 @@ mutual
                 && childStartsWithLineBreakingComment
                 && (keepsPrefixWithChildFirstLine
                     || flow.plan.formatsOriginalLeadingBoundary index))
-          let renderNestedAndContinue (state : RenderState) : Rendering RenderState := do
+          let renderNestedAndContinue (state : RenderState)
+              (baseOverride? : Option SegmentBase := none)
+              : Rendering RenderState := do
             let before := state
             let nextBreakIndex := flow.nextBreakIndex index
             let suffixStop :=
@@ -3380,6 +3392,7 @@ mutual
             let renderNested (state : RenderState) :=
               renderNestedSegment state flow.segment index child (some suffixStop)
                 (keepPrefixWithChildFirstLine && childStartsWithLineBreakingComment)
+                baseOverride?
             let rendered ← renderNested state
             let rendered ←
               match flow.breakAt? index with
@@ -3397,6 +3410,22 @@ mutual
               | none => pure rendered
             renderFlowChildren rendered flow (index + 1)
               (renderedTreeIsMultiline before rendered child)
+          let renderAfterBreak (_ : Unit) :=
+            let baseOverride? :=
+              if flow.plan.keepsBaseOnPrefixBreak index then
+                some
+                  {
+                    column := state.segmentBaseColumn,
+                    indentation := state.segmentIndentation
+                  }
+              else
+                none
+            let broken :=
+              match flow.breakAt? index with
+              | some breakPoint => flow.withBreak state breakPoint
+              | none =>
+                  state.withPendingIndent (state.segmentBaseIndent + indentationSpaces)
+            renderNestedAndContinue broken baseOverride?
           match flow.stateForForcedNestedChild? state index child breakAfterPreviousChild
                   childFit keepPrefixWithChildFirstLine
                   childStartsWithLineBreakingComment with
@@ -3405,7 +3434,11 @@ mutual
               let childFit := childFit.get
               if segmentHasRuleSourceBreaks state.source childContext childSegment
                   childFacts? then
-                renderNestedAndContinue state
+                -- Keep internal source breaks and apply the ordinary first-line fit decision.
+                if keepsPrefixWithChildFirstLine && !keepPrefixWithChildFirstLine then
+                  renderAfterBreak ()
+                else
+                  renderNestedAndContinue state
               else if
                 childFit.fits
                 && !(keepPrefixWithChildFirstLine
@@ -3422,13 +3455,7 @@ mutual
                 || keepPrefixWithChildFirstLine then
                 renderNestedAndContinue state
               else
-                let state :=
-                  match flow.breakAt? index with
-                  | some breakPoint => flow.withBreak state breakPoint
-                  | none =>
-                      state.withPendingIndent
-                        (state.segmentBaseIndent + indentationSpaces)
-                renderNestedAndContinue state
+                renderAfterBreak ()
 
   partial def renderBalancedSegment
       (state : RenderState) (segment : LineBreakRules.Segment)

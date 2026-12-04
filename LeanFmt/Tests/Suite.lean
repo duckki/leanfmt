@@ -14870,11 +14870,13 @@ def assertTupleBreakBalanced (env : Lean.Environment) : IO Unit := do
   assertEq "tuple breaks balanced" expected formatted
 
 def assertNestedCollectionApplicationsFit (env : Lean.Environment) : IO Unit := do
-  let payload :=
-    (List.range 5).foldl
-      (fun value _ => "Json.mkObj [(\"data\", .arr #[(0 : Json), " ++ value ++ "])]")
-      "Json.mkObj [(\"Deduplicated\", (122 : Json))]"
-  let source := "import Lean\n\nopen Lean\n\ndef nested : Json := " ++ payload ++ "\n"
+  let sourceAtDepth (depth : Nat) :=
+    let payload :=
+      (List.range depth).foldl
+        (fun value _ => "Json.mkObj [(\"data\", .arr #[(0 : Json), " ++ value ++ "])]")
+        "Json.mkObj [(\"Deduplicated\", (122 : Json))]"
+    "import Lean\n\nopen Lean\n\ndef nested : Json := " ++ payload ++ "\n"
+  let source := sourceAtDepth 5
   let name := "nested-collection-applications.lean"
   let options : Formatter.Options := { lineWidth := 42 }
   let result ← Formatter.formatSourceWithEnvDetailed env source name options
@@ -14887,6 +14889,29 @@ def assertNestedCollectionApplicationsFit (env : Lean.Environment) : IO Unit := 
     (Formatter.Diagnostics.formattingSafetyExceptions before after options).isEmpty
   assertEq "nested collection applications are idempotent" result.formatted
     (← Formatter.formatSourceWithEnv env result.formatted name options)
+  let first ← Formatter.Internal.formatPassWithEnv env (sourceAtDepth 6) name options
+  assertTextContains "an opener moves below a prefix that has no room for it"
+    first "Json.mkObj\n"
+  assertEq "internal collection breaks keep the opener placement on the next render" first
+    (← Formatter.Internal.formatPassWithEnv env first name options)
+  let head := "collectionApplicationFunctionAtTheMargin"
+  for opener in ["[", "#["] do
+    let source :=
+      s!"def withCollection := {head} {opener}"
+      ++ "(\"left\", moderatelyLongValueForLeft), (\"right\", moderatelyLongValueForRight)]\n"
+    let expected :=
+      s!"def withCollection :=\n  {head}\n    {opener}\n"
+      ++ "    (\"left\", moderatelyLongValueForLeft),\n"
+      ++ "    (\"right\", moderatelyLongValueForRight)\n  ]\n"
+    let original ← Formatter.Internal.parseModuleWithEnv env source name
+    let first ← Formatter.formatModuleWithEnv env original options
+    assertEq "a wrapped opener leaves collection items at the application indentation"
+      expected first
+    let parsed ← Formatter.Internal.parseModuleWithEnv env first name
+    assertTrue "a wrapped opener preserves code and avoids overflow"
+      (Formatter.Diagnostics.formattingSafetyExceptions original parsed options).isEmpty
+    assertEq "a wrapped opener and its collection items stabilize together" first
+      (← Formatter.formatModuleWithEnv env parsed options)
 
 def assertAnonymousConstructorBreakBalanced (env : Lean.Environment) : IO Unit := do
   let fittingSource := "def shortConstructor := ⟨left, right⟩\n"

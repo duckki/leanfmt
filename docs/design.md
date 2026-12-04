@@ -2332,7 +2332,8 @@ the opening bracket stays beside the function if it fits. The same layout
 applies to collections containing a nested list or array, including as the
 argument of a function used as an item. Multiline collections indent their items
 from the application's layout base, including when the collection has only one
-item.
+item or its opening bracket moves to a continuation line. The closing bracket
+aligns with the application's layout base.
 
 Anonymous constructors use the same balanced shape. Single-field constructors
 remain flat when they fit.

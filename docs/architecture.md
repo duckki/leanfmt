@@ -950,6 +950,7 @@ structure LineBreakRule where
     : RuleContext -> Segment -> Nat -> Bool := fun _ _ _ => false
   keepPrefixWithChildFirstLine
     : RuleContext -> Segment -> Nat -> Bool := fun _ _ _ => false
+  keepBaseOnPrefixBreak : Bool := false
   useExistingBreaks : RuleContext -> Segment -> Bool := fun _ _ => false
   mandatory : RuleContext -> Segment -> Bool := fun _ _ => false
   flow : RuleContext -> Segment -> Bool := fun _ _ => false
@@ -1032,6 +1033,10 @@ Rule-authoring methods compile into these plan properties:
   and the flow has earlier structural breaks, the renderer applies those earlier breaks
   instead of detaching the suffix.
 - `mandatory`: returned breaks are structural and are applied without a flat attempt.
+- `keepBaseOnPrefixBreak`: when computed flow moves an attached child to a
+  continuation line, the child still uses the parent's prior logical base.
+  Applied nested collections use this to keep their item and closing breaks anchored
+  to the application when the opener moves.
 - `flow`: returned breaks are candidates; flat layout is tried first, then accepted
   source breaks, then computed wrapping. If the accepted source layout still overflows,
   computed wrapping adds breaks without dropping its accepted source boundaries.
@@ -1488,7 +1493,10 @@ nested items or string-keyed pairs, and the value position of a tuple that could
 nested collection entry. Slices retain their parent tree's shape. The rules check the
 enclosing collection, including singleton item wrappers, when deciding how to break a
 tuple. The collection owns its item and closing-bracket breaks. Application flow can
-move the opening bracket if it does not fit beside the function.
+move the opening bracket if it does not fit beside the function. Retaining a break
+inside the collection still requires the opening bracket to pass that first-line fit
+check before it can stay beside the function. When flow moves the opener, the
+collection's item and closing breaks still use the application's logical base.
 
 ### Suffix width
 

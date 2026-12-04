@@ -47,6 +47,7 @@ deriving BEq, Hashable, Repr
 inductive PrefixPolicy where
   | independent
   | keepWithChildFirstLine
+  | keepWithChildFirstLineAndBase
 deriving BEq, Hashable, Repr
 
 inductive LeadingBoundaryPolicy where
@@ -159,6 +160,11 @@ def resolve (context : LineBreakRules.RuleContext) (segment : LineBreakRules.Seg
     else
       TailPolicy.unchanged
   let breakPoints := normalizeBreakPoints segment (rule.breakPoints context segment)
+  let attachedPrefixPolicy :=
+    if rule.keepBaseOnPrefixBreak then
+      .keepWithChildFirstLineAndBase
+    else
+      PrefixPolicy.keepWithChildFirstLine
   let children :=
     segment.indexes.map
       fun index =>
@@ -166,7 +172,7 @@ def resolve (context : LineBreakRules.RuleContext) (segment : LineBreakRules.Seg
           index
           prefixPolicy :=
             if rule.keepPrefixWithChildFirstLine context segment index then
-              PrefixPolicy.keepWithChildFirstLine
+              attachedPrefixPolicy
             else
               PrefixPolicy.independent
           originalLeading :=
@@ -211,7 +217,10 @@ def Plan.childPolicy (plan : Plan) (index : Nat) : ChildBoundaryPlan :=
   plan.children.find? (·.index == index) |>.getD { index }
 
 def Plan.keepsPrefixWithChildFirstLine (plan : Plan) (index : Nat) : Bool :=
-  (plan.childPolicy index).prefixPolicy == .keepWithChildFirstLine
+  (plan.childPolicy index).prefixPolicy != .independent
+
+def Plan.keepsBaseOnPrefixBreak (plan : Plan) (index : Nat) : Bool :=
+  (plan.childPolicy index).prefixPolicy == .keepWithChildFirstLineAndBase
 
 def Plan.formatsOriginalLeadingBoundary (plan : Plan) (index : Nat) : Bool :=
   (plan.childPolicy index).originalLeading == .formatWithParent
