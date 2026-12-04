@@ -66,6 +66,7 @@ structure Plan where
   mode : Mode
   sourceBreaks : SourceBreakPolicy
   base : BasePolicy
+  compactBase : Bool := false
   tail : TailPolicy
   startAlignment : LineBreakRules.StartAlignment
   breakPoints : List LineBreakRules.BreakPoint
@@ -186,6 +187,7 @@ def resolve (context : LineBreakRules.RuleContext) (segment : LineBreakRules.Seg
     mode
     sourceBreaks
     base
+    compactBase := rule.compactBase?.any (· context segment)
     tail
     startAlignment := rule.startAlignment context segment
     breakPoints

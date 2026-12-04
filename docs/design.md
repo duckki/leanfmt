@@ -2335,6 +2335,10 @@ from the application's layout base, including when the collection has only one
 item or its opening bracket moves to a continuation line. The closing bracket
 aligns with the application's layout base.
 
+Inside an enclosing list or array, an applied nested collection can use a shallower
+layout base. Its base uses at most half the configured line width, rounded down to
+an indentation level. This leaves room for data as the collections nest.
+
 Anonymous constructors use the same balanced shape. Single-field constructors
 remain flat when they fit.
 

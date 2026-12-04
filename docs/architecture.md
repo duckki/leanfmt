@@ -910,6 +910,7 @@ structure Plan where
   mode : Mode
   sourceBreaks : SourceBreakPolicy
   base : BasePolicy
+  compactBase : Bool
   tail : TailPolicy
   startAlignment : StartAlignment
   breakPoints : List BreakPoint
@@ -958,6 +959,7 @@ structure LineBreakRule where
   liftsTailIndentation : RuleContext -> Segment -> Bool := fun _ _ => false
   startAlignment : RuleContext -> Segment -> StartAlignment := fun _ _ => .none
   roundUpBaseIndentation : Bool := false
+  compactBase? : Option (RuleContext -> Segment -> Bool) := none
   breakPoints : RuleContext -> Segment -> List BreakPoint := fun _ _ => []
 ```
 
@@ -1061,6 +1063,11 @@ Rule-authoring methods compile into these plan properties:
   after the segment's physical start. Conditionals, delimited structures, tuples, arrays,
   and binding right-hand sides use this so contents remain one full level past an
   off-column head.
+- `compactBase?`: identifies applied nested collections inside an enclosing list or
+  array. The rule follows application, tuple, and transparent parser wrappers to find
+  that delimiter. The renderer limits the collection's layout base to half the line
+  width, rounded down to an indentation level, and its pending first-line indent to
+  one level beyond that base. Existing tail indentation constraints still apply.
 - `breakPoints`: logical child boundaries. Rules must not read renderer state or output
   columns. Syntax regrouping introduces a logical child when the raw parser shape does
   not expose the boundary a rule needs. Rules may declare that their candidate boundaries

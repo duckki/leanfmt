@@ -14889,11 +14889,13 @@ def assertNestedCollectionApplicationsFit (env : Lean.Environment) : IO Unit := 
     (Formatter.Diagnostics.formattingSafetyExceptions before after options).isEmpty
   assertEq "nested collection applications are idempotent" result.formatted
     (← Formatter.formatSourceWithEnv env result.formatted name options)
-  let first ← Formatter.Internal.formatPassWithEnv env (sourceAtDepth 6) name options
-  assertTextContains "an opener moves below a prefix that has no room for it"
-    first "Json.mkObj\n"
-  assertEq "internal collection breaks keep the opener placement on the next render" first
-    (← Formatter.Internal.formatPassWithEnv env first name options)
+  let deep ← Formatter.Internal.parseModuleWithEnv env (sourceAtDepth 12) name
+  let first ← Formatter.formatModuleWithEnv env deep options
+  let compacted ← Formatter.Internal.parseModuleWithEnv env first name
+  assertTrue "deep collection indentation leaves room for data and preserves syntax"
+    (Formatter.Diagnostics.formattingSafetyExceptions deep compacted options).isEmpty
+  assertEq "deep collection indentation stabilizes in one change" first
+    (← Formatter.formatModuleWithEnv env compacted options)
   let head := "collectionApplicationFunctionAtTheMargin"
   for opener in ["[", "#["] do
     let source :=

@@ -269,6 +269,7 @@ structure LineBreakRule where
   liftsTailIndentation : RuleContext → Segment → Bool := fun _ _ => false
   startAlignment : RuleContext → Segment → StartAlignment := fun _ _ => .none
   roundUpBaseIndentation : Bool := false
+  compactBase? : Option (RuleContext → Segment → Bool) := none
   breakPoints : RuleContext → Segment → List BreakPoint := fun _ _ => []
 
 def boundaryBreak? (segment : Segment) (index indentLevels : Nat) : Option BreakPoint :=
@@ -1516,6 +1517,23 @@ private def isAppliedNestedCollection (context : RuleContext) : Bool :=
     fun frame =>
       frame.childIndex == 1 && applicationHasNestedCollection frame.segment
 
+private def insideDelimitedCollection : List Frame → Bool
+  | [] => false
+  | frame :: rest =>
+      isListOrArrayKind frame.rawKind?
+      || ((frame.nodeKind? == some .application
+            || frame.rawKind? == some `null
+            || frame.rawKind? == some `Lean.Parser.Term.tuple)
+          && insideDelimitedCollection rest)
+
+private def compactAppliedCollectionBase (context : RuleContext) : Bool :=
+  isAppliedNestedCollection context
+  && insideDelimitedCollection (context.ancestors.drop 1)
+
+private def compactCollectionApplicationBase (context : RuleContext) (segment : Segment)
+    : Bool :=
+  applicationHasNestedCollection segment && insideDelimitedCollection context.ancestors
+
 private def stringKeyedEntryValueIndex? (context : RuleContext) (segment : Segment)
     : Option Nat :=
   if isListOrArrayKind context.parentRawKind?
@@ -2199,6 +2217,7 @@ def applicationRule : LineBreakRule :=
     keepPrefixWithChildFirstLine :=
       fun _ segment index => index == 1 && applicationHasNestedCollection segment
     keepBaseOnPrefixBreak := true
+    compactBase? := some compactCollectionApplicationBase
     inheritBase :=
       fun context segment =>
         applicationIsInitializeValue context
@@ -3785,6 +3804,7 @@ def arrayRule : LineBreakRule :=
         || isAppliedNestedCollection context
         || hasNodeKindAncestor context .parserOwnedHeader
     roundUpBaseIndentation := true
+    compactBase? := some fun context _ => compactAppliedCollectionBase context
     breakPoints := arrayBreaks
   }
 

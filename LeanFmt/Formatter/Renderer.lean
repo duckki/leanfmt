@@ -2712,6 +2712,20 @@ mutual
       match segment.parent with
       | .node _ children =>
           if segment.start == 0 && segment.stop == children.size then
+            let state :=
+              if plan.compactBase
+                  && state.options.lineWidth / 2 < state.segmentBaseColumn then
+                let indentation := indentationLevelForColumn (state.options.lineWidth / 2)
+                let baseColumn := indentation * indentationSpaces
+                {
+                  state with
+                    segmentBaseColumn := baseColumn
+                    segmentIndentation := indentation
+                    pendingIndent? :=
+                      state.pendingIndent?.map (min (baseColumn + indentationSpaces))
+                }
+              else
+                state
             {
               state with
                 breakIndentationShift :=
