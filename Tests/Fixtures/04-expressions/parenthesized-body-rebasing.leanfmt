@@ -21,6 +21,24 @@ def wrapFitting : Nat :=
 
 def wrapNested : Nat :=
   ((Nat.succ _root_.FormatterExamples.Expressions.ParenthesisClosing.DeeplyQualified.Layout.value))
+
+namespace FormatterExamples.Expressions.BooleanOperands.QualifiedRoutine
+def prepare (packet target : Nat) : Option Nat :=
+  if packet = target then some packet else none
+
+def present (packet target : Nat) : Bool :=
+  packet == target
+end FormatterExamples.Expressions.BooleanOperands.QualifiedRoutine
+
+def checkOperands (untracked : Option Nat) (expected : Nat) : IO (List Bool) := do
+  let results :=
+    [(untracked.map fun packet => [packet] == [expected] &&
+        (_root_.FormatterExamples.Expressions.BooleanOperands.QualifiedRoutine.prepare packet expected).isNone) == some true,
+      (untracked.map fun packet => [packet] == [expected] ||
+        (_root_.FormatterExamples.Expressions.BooleanOperands.QualifiedRoutine.present packet expected)) == some true,
+      (untracked.map fun packet => [packet] == [expected] &&
+        (FormatterExamples.Expressions.BooleanOperands.QualifiedRoutine.prepare packet expected).isNone) == some true]
+  return results
 -----------------------------------------------------------------------------------------
 -- leanfmt: expected output below (DO NOT EDIT)
 -----------------------------------------------------------------------------------------
@@ -51,3 +69,35 @@ def wrapNested : Nat :=
   ((Nat.succ
       _root_.FormatterExamples.Expressions.ParenthesisClosing.DeeplyQualified.Layout.value
    ))
+
+namespace FormatterExamples.Expressions.BooleanOperands.QualifiedRoutine
+def prepare (packet target : Nat) : Option Nat :=
+  if packet = target then some packet else none
+
+def present (packet target : Nat) : Bool :=
+  packet == target
+end FormatterExamples.Expressions.BooleanOperands.QualifiedRoutine
+
+def checkOperands (untracked : Option Nat) (expected : Nat) : IO (List Bool) := do
+  let results :=
+    [
+      (untracked.map
+        fun packet =>
+          [packet] == [expected]
+          && (_root_.FormatterExamples.Expressions.BooleanOperands.QualifiedRoutine.prepare
+                packet expected).isNone)
+      == some true,
+      (untracked.map
+        fun packet =>
+          [packet] == [expected]
+          || (_root_.FormatterExamples.Expressions.BooleanOperands.QualifiedRoutine.present
+                packet expected))
+      == some true,
+      (untracked.map
+        fun packet =>
+          [packet] == [expected]
+          && (FormatterExamples.Expressions.BooleanOperands.QualifiedRoutine.prepare
+                packet expected).isNone)
+      == some true
+    ]
+  return results

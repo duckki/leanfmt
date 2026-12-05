@@ -2115,6 +2115,10 @@ also exempt, with one optional opening `(` between them. The checker verifies
 that the colon belongs to a type annotation. An already-overflowing
 `: TypeName` line can keep a final `:=` when it belongs to the parsed
 declaration. Both forms allow horizontal whitespace around those tokens.
+The same parenthesized head check accepts a single infix operator in place
+of the colon when the parsed right operand starts at the opening parenthesis.
+The full line consists of the operator, opening parenthesis, and identifier
+with optional horizontal whitespace.
 An `open` or `export` line containing only the keyword, one namespace identifier,
 and an optional opening `(` is exempt too. The checker recognizes the keyword
 from the parsed syntax and checks the complete physical line.

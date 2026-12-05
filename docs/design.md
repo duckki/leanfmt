@@ -1326,6 +1326,10 @@ remain one level deeper than the surrounding chain:
   ++ suffix)
 ```
 
+Like a parenthesized type head, a wrapped infix line may exceed the width
+limit when it contains only the operator, `(`, and a single identifier.
+Any application arguments can wrap inside the parentheses.
+
 ## Propositions and arrows
 
 leanfmt distinguishes the layout role of arrow chains from their syntactic

@@ -784,36 +784,66 @@ private def isOverlongDeclarationProofLine (source : String)
       | _ => false
   | [] => false
 
-private def isSingleIdentifierTypeLine (source : String) (tokenIndex : OverflowTokenIndex)
-    (typeColons declarationSuffixes : Thunk (Std.HashSet Nat))
+private partial def parenthesizedInfixOperators (tree : SyntaxTree.Tree)
+    (positions : Std.HashSet Nat := {})
+    : Std.HashSet Nat :=
+  match tree with
+  | .node kind children =>
+      Id.run do
+        let record (positions : Std.HashSet Nat) (index : Nat) :=
+          if (children[index + 1]?.bind SyntaxTree.Tree.firstToken?).any
+              (·.lexeme == "(") then
+            match children[index]?.bind SyntaxTree.Tree.singleToken? with
+            | some operator => positions.insert operator.span.start.byteIdx
+            | none => positions
+          else
+            positions
+        let mut positions := positions
+        match kind with
+        | .infixChain `«term_<|_» => pure ()
+        | .infixChain _ =>
+            for index in [:children.size / 2] do
+              positions := record positions (2 * index + 1)
+        | .lowPriorityInfixRhs =>
+            positions := record positions 0
+        | _ => pure ()
+        return children.foldl
+          (fun positions child => parenthesizedInfixOperators child positions) positions
+  | _ => positions
+
+private def isSingleIdentifierHeadLine (source : String) (tokenIndex : OverflowTokenIndex)
+    (typeColons infixOperators declarationSuffixes : Thunk (Std.HashSet Nat))
     (lineStart overflowStart contentStop : String.Pos.Raw)
     : Bool :=
   let horizontal := hasOnlyHorizontalWhitespaceBetween source
   let identifierAfter :=
-    fun (previous typeName : SyntaxTree.Token) =>
-      typeName.role == .ident && horizontal previous.span.stop typeName.span.start
+    fun (previous name : SyntaxTree.Token) =>
+      name.role == .ident && horizontal previous.span.stop name.span.start
   let endsWithIdentifier :=
-    fun previous typeName =>
-      identifierAfter previous typeName && typeName.span.stop == contentStop
+    fun previous name => identifierAfter previous name && name.span.stop == contentStop
   match tokenIndex.intersecting lineStart contentStop with
-  | (colon, _) :: rest =>
-      colon.lexeme == ":"
-      && horizontal lineStart colon.span.start
+  | (marker, _) :: rest =>
+      let isTypeColon (_ : Unit) :=
+        marker.lexeme == ":" && typeColons.get.contains marker.span.start.byteIdx
+      horizontal lineStart marker.span.start
       && (match rest with
-          | [(typeName, _)] => endsWithIdentifier colon typeName
+          | [(name, _)] => endsWithIdentifier marker name && isTypeColon ()
           | [(first, _), (last, _)] =>
               if first.lexeme == "(" then
-                horizontal colon.span.stop first.span.start
+                horizontal marker.span.stop first.span.start
                 && endsWithIdentifier first last
+                && (isTypeColon ()
+                    || infixOperators.get.contains marker.span.start.byteIdx)
               else
-                last.lexeme == ":="
+                marker.lexeme == ":"
+                && last.lexeme == ":="
                 && last.span.stop == contentStop
-                && identifierAfter colon first
+                && identifierAfter marker first
                 && overflowStart < first.span.stop
                 && horizontal first.span.stop last.span.start
+                && isTypeColon ()
                 && declarationSuffixes.get.contains last.span.start.byteIdx
           | _ => false)
-      && typeColons.get.contains colon.span.start.byteIdx
   | _ => false
 
 private partial def namespaceCommandKeywords (tree : SyntaxTree.Tree)
@@ -865,6 +895,7 @@ private def overflowOccurrencesWith
     else
       []
   let typeColons := Thunk.mk fun _ => typeAnnotationColons moduleTree.tree
+  let infixOperators := Thunk.mk fun _ => parenthesizedInfixOperators moduleTree.tree
   let namespaceKeywords := Thunk.mk fun _ => namespaceCommandKeywords moduleTree.tree
   let declarationSuffixes :=
     Thunk.mk fun _ => declarationSuffixPositions moduleTree.rawSyntax
@@ -882,9 +913,10 @@ private def overflowOccurrencesWith
           line.toList.dropWhile (fun char => char == ' ' || char == '\t') |>.length
         let content := line.trimAsciiStart
         if options.lineWidth < line.length
-            && !(content.startsWith ":"
-                  && isSingleIdentifierTypeLine moduleTree.source tokenIndex typeColons
-                      declarationSuffixes lineStart overflowStart contentStop)
+            && !((content.startsWith ":" || content.contains '(')
+                  && isSingleIdentifierHeadLine moduleTree.source tokenIndex typeColons
+                      infixOperators declarationSuffixes lineStart overflowStart
+                      contentStop)
             && !((content.startsWith "open" || content.startsWith "export")
                   && isNamespaceHeadLine moduleTree.source tokenIndex namespaceKeywords
                       lineStart contentStop)

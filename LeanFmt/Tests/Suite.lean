@@ -16658,6 +16658,39 @@ def assertSingleIdentifierTypeLineOverflow (env : Lean.Environment) : IO Unit :=
     "the type-line exemption requires an eligible head without extra syntax" "11"
     (toString (Formatter.Diagnostics.overflowOccurrences otherModule options).length)
 
+def assertParenthesizedInfixHeadOverflow (env : Lean.Environment) : IO Unit := do
+  let name := "Family." ++ String.ofList (List.replicate 77 'x')
+  let options : Formatter.Options := { lineWidth := 88 }
+  let notationDeclaration := "infixl:65 \" mergeOperands \" => Nat.add\n"
+  for operator in ["&&", "||", "+", "<|", "mergeOperands"] do
+    let source :=
+      notationDeclaration
+      ++ s!"def applied :=\n  left {operator} (\n    {name}\n      argument)\n"
+    let wrapped :=
+      notationDeclaration
+      ++ s!"def applied :=\n  left\n  {operator} ({name}\n      argument)\n"
+    let before ← SyntaxTree.parseModuleStringWithEnv env source "infix-head-source.lean"
+    let after ← SyntaxTree.parseModuleStringWithEnv env wrapped "infix-head-output.lean"
+    assertTrue s!"the unwrapped {operator} input fits"
+      (Formatter.Diagnostics.overflowOccurrences before options).isEmpty
+    assertTrue s!"the standalone check exempts a parenthesized {operator} head"
+      (Formatter.Diagnostics.overflowOccurrences after options).isEmpty
+    assertTrue s!"the format check exempts a parenthesized {operator} head"
+      (Formatter.Diagnostics.formattingSafetyExceptions before after options).isEmpty
+  let otherLines :=
+    s!"def application :=\n  f ({name}\n      argument)\n"
+    ++ s!"def unary :=\n  ! ({name}\n      argument)\n"
+    ++ s!"def applied :=\n  left\n  && ({name} argument\n      other)\n"
+    ++ s!"def withComment :=\n  left\n  && ({name} -- comment\n      argument)\n"
+    ++ s!"def withCloser :=\n  left\n  && ({name})\n"
+    ++ s!"def nested :=\n  left\n  && (({name}\n      argument))\n"
+    ++ s!"def withoutOpener :=\n  left\n  && {name}\n"
+  let otherModule ←
+    SyntaxTree.parseModuleStringWithEnv env otherLines "other-infix-head-lines.lean"
+  assertEq
+    "the exception requires an infix and exactly one opening delimiter and identifier" "7"
+    (toString (Formatter.Diagnostics.overflowOccurrences otherModule options).length)
+
 def assertNamespaceHeadOverflow (env : Lean.Environment) : IO Unit := do
   let name := "_root_.Namespace." ++ String.ofList (List.replicate 69 'x')
   let source := s!"open {name}\nopen {name} (witness)\nexport {name} (witness)\n"
@@ -24392,6 +24425,7 @@ def runCliAndArchitectureTests (env projectSyntaxEnv : Lean.Environment) : IO Un
   assertRecursiveWorkerChecksTargetToolchain
   assertFormattingExceptionChecks projectSyntaxEnv
   assertSingleIdentifierTypeLineOverflow env
+  assertParenthesizedInfixHeadOverflow env
   assertNamespaceHeadOverflow env
   assertDeclarationProofSuffixOverflow env
   assertInheritedOverflowKeepsOtherDiagnostics env
