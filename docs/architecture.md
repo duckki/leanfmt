@@ -783,6 +783,12 @@ when the operator starts off-column. It does not gain an extra continuation
 level. Flow within one untyped binder-name group retains its own ordinary
 continuation indentation.
 
+For quantifiers with a direct type specification, the header segment before
+the body exposes the binder's break before `:`. The breakpoint uses one extra
+level because the quantifier owns the header segment's base and the binder
+starts after its keyword. Resolving the header separately keeps this break
+independent of the break after the comma.
+
 Binder-body ownership is resolved against the complete parent tree, including
 when layout operates on a slice after the comma. A trailing measure clause is
 not reclassified as a new body when the comma lies outside that slice. The body

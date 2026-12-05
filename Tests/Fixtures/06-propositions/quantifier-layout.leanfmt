@@ -58,6 +58,23 @@ def parenthesizedQuantifierImplicationConjunction : Prop :=
      ∧ argument.equivalent argument')
  ∧ (∀ argument, argument ∈ right -> ∃ argument', argument' ∈ left
        ∧ argument'.equivalent argument)
+
+namespace FormatterExamples.Propositions.Quantifiers.QualifiedTypeLayout
+abbrev Memory (α : Type) := α
+end FormatterExamples.Propositions.Quantifiers.QualifiedTypeLayout
+
+theorem wrapQuantifiedBinderType :
+    ¬ (∀ after : _root_.FormatterExamples.Propositions.Quantifiers.QualifiedTypeLayout.Memory (List Nat),
+      after = []) := by
+  intro h
+  have impossible := h [1]
+  contradiction
+
+theorem keepFittingQuantifiedBinder :
+    ¬ (∀ after : List Nat, after = [] ∧ after.length + after.length + after.length + after.length + after.length = 0) := by
+  intro h
+  have impossible := (h [1]).1
+  contradiction
 -----------------------------------------------------------------------------------------
 -- leanfmt: expected output below (DO NOT EDIT)
 -----------------------------------------------------------------------------------------
@@ -131,3 +148,25 @@ def parenthesizedQuantifierImplicationConjunction : Prop :=
     argument ∈ left -> ∃ argument', argument' ∈ right ∧ argument.equivalent argument')
   ∧ (∀ argument,
       argument ∈ right -> ∃ argument', argument' ∈ left ∧ argument'.equivalent argument)
+
+namespace FormatterExamples.Propositions.Quantifiers.QualifiedTypeLayout
+abbrev Memory (α : Type) := α
+end FormatterExamples.Propositions.Quantifiers.QualifiedTypeLayout
+
+theorem wrapQuantifiedBinderType
+    : ¬ (∀ after
+            : _root_.FormatterExamples.Propositions.Quantifiers.QualifiedTypeLayout.Memory
+                (List Nat),
+          after = []) := by
+  intro h
+  have impossible := h [1]
+  contradiction
+
+theorem keepFittingQuantifiedBinder
+    : ¬ (∀ after : List Nat,
+          after = []
+          ∧ after.length + after.length + after.length + after.length + after.length
+            = 0) := by
+  intro h
+  have impossible := (h [1]).1
+  contradiction

@@ -3472,18 +3472,28 @@ def matchExpressionBreaks (_context : RuleContext) (segment : Segment)
       | none => []
   | none => []
 
-def quantifierBreaks (_context : RuleContext) (segment : Segment) : List BreakPoint :=
-  let bodyBreaks :=
+def quantifierBreaks (context : RuleContext) (segment : Segment) : List BreakPoint :=
+  let breaks :=
     match quantifierBodyIndex? segment with
     | some bodyIndex =>
-        let bodyIsSameQuantifier :=
-          match segment.parent, segment.child? bodyIndex with
-          | .node (.raw kind) _, some (.node (.raw childKind) _) => childKind == kind
-          | _, _ => false
-        [boundaryBreak? segment bodyIndex (if bodyIsSameQuantifier then 0 else 1)]
-        |>.filterMap id
+        if segment.start == 0 && segment.stop == bodyIndex then
+          (binderBreaks context segment).filterMap
+            fun point =>
+              if childIsRawKindThroughNullWrappers segment point.index
+                  `Lean.Parser.Term.typeSpec then
+                -- The binder starts one level past the quantifier keyword.
+                some { point with indentLevels := point.indentLevels + 1 }
+              else
+                none
+        else
+          let bodyIsSameQuantifier :=
+            match segment.parent, segment.child? bodyIndex with
+            | .node (.raw kind) _, some (.node (.raw childKind) _) => childKind == kind
+            | _, _ => false
+          [boundaryBreak? segment bodyIndex (if bodyIsSameQuantifier then 0 else 1)]
+          |>.filterMap id
     | none => []
-  bodyBreaks ++ [breakAfterLexeme? segment ".." 1].filterMap id
+  breaks ++ [breakAfterLexeme? segment ".." 1].filterMap id
 
 def basicFunBreaks (_context : RuleContext) (segment : Segment) : List BreakPoint :=
   if attachedBodyStart segment 3 then

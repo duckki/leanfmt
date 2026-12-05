@@ -1389,6 +1389,11 @@ def parenthesizedDisjunctionChain (schema : Schema) (implementation expected : N
 A quantifier stays flat when it fits. Otherwise its body begins after the comma
 and is indented one level.
 
+An unparenthesized typed binder can break before its type colon when the
+quantifier header is too wide. The quantifier stays with the first binder name,
+and the type continuation uses the binder's indentation. A fitting header
+stays together when only the quantifier body wraps.
+
 A trailing binder suffix, such as an integral's `∂μ`, stays on the body's final
 line when it fits, including after a closing delimiter. A multiline body does
 not itself require a break before that suffix. After the break following the
