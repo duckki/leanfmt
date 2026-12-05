@@ -704,6 +704,10 @@ def binderExample
   body
 ```
 
+After a binder wraps, its closing delimiter stays attached to the final line
+when it fits. If the delimiter would take an otherwise fitting line over the
+width limit, it moves to a line aligned with the opening delimiter.
+
 ### Return types
 
 When a declaration header is too long, the return type moves to a line beginning

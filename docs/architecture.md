@@ -926,7 +926,8 @@ breakpoints and does not inspect their spelling.
 
 A rule can also allow an attached closing delimiter to break after the body is
 rendered. The fallback uses the opener's column when attaching the closer would
-overflow an otherwise fitting line.
+overflow an otherwise fitting line. A balanced segment with internal breaks
+uses the same check in its final piece, anchored to the whole segment's opener.
 
 ## Line-break rules
 

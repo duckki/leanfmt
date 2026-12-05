@@ -2239,6 +2239,7 @@ def binderRule : LineBreakRule :=
         parentIsSignatureParameters context
         || parentIsRawKind context `Lean.explicitBinders
         || parentIsRawKind context `Batteries.ExtendedBinder.extBinderCollection
+    breakClosingDelimiterOnOverflow := true
     breakPoints := binderBreaks
   }
 

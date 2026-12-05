@@ -15,6 +15,17 @@ def staleNameSplit
   body
 
 def shapeExample (arg1 : VeryLongTypeNameUsedForLayout) (arg2 : AnotherVeryLongTypeNameUsedForLayout) : VeryLongReturnInputTypeWithEnoughCharactersForLayoutTesting -> VeryLongReturnOutputTypeWithEnoughCharactersForLayoutTesting := body
+
+namespace FormatterExamples.Declarations.Binders.ClosingDelimiter.ExactWidthBinder
+abbrev Ty := Nat
+abbrev T := Nat
+end FormatterExamples.Declarations.Binders.ClosingDelimiter.ExactWidthBinder
+
+def explicitBinder (value : _root_.FormatterExamples.Declarations.Binders.ClosingDelimiter.ExactWidthBinder.Ty) : Nat := value
+
+def implicitBinder {value : _root_.FormatterExamples.Declarations.Binders.ClosingDelimiter.ExactWidthBinder.Ty} : Nat := value
+
+def fittingBinder (value : _root_.FormatterExamples.Declarations.Binders.ClosingDelimiter.ExactWidthBinder.T) : Nat := value
 -----------------------------------------------------------------------------------------
 -- leanfmt: expected output below (DO NOT EDIT)
 -----------------------------------------------------------------------------------------
@@ -36,3 +47,28 @@ def shapeExample (arg1 : VeryLongTypeNameUsedForLayout)
     : VeryLongReturnInputTypeWithEnoughCharactersForLayoutTesting
       -> VeryLongReturnOutputTypeWithEnoughCharactersForLayoutTesting :=
   body
+
+namespace FormatterExamples.Declarations.Binders.ClosingDelimiter.ExactWidthBinder
+abbrev Ty := Nat
+abbrev T := Nat
+end FormatterExamples.Declarations.Binders.ClosingDelimiter.ExactWidthBinder
+
+def explicitBinder
+    (value
+      : _root_.FormatterExamples.Declarations.Binders.ClosingDelimiter.ExactWidthBinder.Ty
+    )
+    : Nat :=
+  value
+
+def implicitBinder
+    {value
+      : _root_.FormatterExamples.Declarations.Binders.ClosingDelimiter.ExactWidthBinder.Ty
+    }
+    : Nat :=
+  value
+
+def fittingBinder
+    (value
+      : _root_.FormatterExamples.Declarations.Binders.ClosingDelimiter.ExactWidthBinder.T)
+    : Nat :=
+  value

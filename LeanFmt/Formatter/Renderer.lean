@@ -3480,44 +3480,51 @@ mutual
       (resolvePartialSegments : Bool := true)
       (stopAfterBrokenJoin : Bool := false)
       : Rendering RenderState := do
-    if plan.breakPoints.isEmpty then
-      let entryState := state
-      let closerBreakIndent? (state : RenderState) (index : Nat) (child : SyntaxTree.Tree)
-          : Option Nat := do
-        if !plan.breakClosingDelimiterOnOverflow || index + 1 != segment.stop then
-          none
-        let closer ← child.singleToken?
-        let limit := state.options.lineWidth
-        let closerWidth := closer.lexeme.length
-        if state.nextTokenColumn closer + closerWidth <= limit
-            || limit < state.currentColumn then
-          none
-        let indent := entryState.segmentStartColumn segment
-        if indent + closerWidth <= limit then some indent else none
-      segment.indexes.foldlM
+    let entryState := state
+    let closerBreakIndent? (state : RenderState) (index : Nat) (child : SyntaxTree.Tree)
+        : Option Nat := do
+      if !plan.breakClosingDelimiterOnOverflow
+          || index + 1 != segment.stop
+          || state.pendingIndent?.isSome then
+        none
+      let closer ← child.singleToken?
+      let limit := state.options.lineWidth
+      let closerWidth := closer.lexeme.length
+      if state.nextTokenColumn closer + closerWidth <= limit
+          || limit < state.currentColumn then
+        none
+      let indent := entryState.segmentStartColumn segment
+      if indent + closerWidth <= limit then some indent else none
+    let renderPieceChildren (state : RenderState) (piece : LineBreakRules.Segment)
+        (piecePlan : LayoutPlan.Plan) :=
+      piece.indexes.foldlM
         (fun state index =>
-          match segment.child? index with
+          match piece.child? index with
           | some child =>
               let childIsDelimiterCloser :=
                 child.firstToken?.any
                   fun token => SpaceRules.isDelimiterCloserToken token.lexeme
               let commentForcesBreak :=
-                commentForcesBreakAt state.source segment index
+                commentForcesBreakAt state.source piece index
                 || (commentTriviaBeforeTree? state child).any
                     fun trivia => (SourceBoundary.ofText trivia).commentForcesBreak
               let state :=
-                if childIsDelimiterCloser
-                    && plan.keepsPrefixWithChildFirstLine index
-                    && !commentForcesBreak then
-                  let attached := { state with pendingIndent? := none }
-                  match closerBreakIndent? attached index child with
-                  | some indent => attached.withPendingIndent indent
-                  | none => attached
+                if childIsDelimiterCloser && !commentForcesBreak then
+                  let state :=
+                    if piecePlan.keepsPrefixWithChildFirstLine index then
+                      { state with pendingIndent? := none }
+                    else
+                      state
+                  match closerBreakIndent? state index child with
+                  | some indent => state.withPendingIndent indent
+                  | none => state
                 else
                   state
-              renderNestedSegment state segment index child
+              renderNestedSegment state piece index child
           | none => pure state)
         state
+    if plan.breakPoints.isEmpty then
+      renderPieceChildren state segment plan
     else
       let entryIndentation := state.segmentIndentation
       let entryBaseColumn := state.segmentBaseColumn
@@ -3535,7 +3542,16 @@ mutual
           if !resolvePartialSegments then
             renderChildren state (segment.slice start stop)
           else if preserveSuffix then
-            renderSegmentRange state segment start stop
+            if plan.breakClosingDelimiterOnOverflow then
+              let piece := segment.slice start stop
+              let piecePlan := LayoutPlan.resolve state.context piece
+              if piecePlan.mode == .balanced && piecePlan.breakPoints.isEmpty then
+                renderPieceChildren (state.traceSegment piece piecePlan.name) piece
+                  piecePlan
+              else
+                renderSegment state piece (some piecePlan)
+            else
+              renderSegmentRange state segment start stop
           else
             renderSegmentRange { state with lineFitSuffixWidth := 0 } segment start stop
         return {
