@@ -3481,20 +3481,22 @@ mutual
       (stopAfterBrokenJoin : Bool := false)
       : Rendering RenderState := do
     let entryState := state
-    let closerBreakIndent? (state : RenderState) (index : Nat) (child : SyntaxTree.Tree)
+    let suffixBreakIndent? (state : RenderState) (index : Nat) (child : SyntaxTree.Tree)
         : Option Nat := do
-      if !plan.breakClosingDelimiterOnOverflow
-          || index + 1 != segment.stop
-          || state.pendingIndent?.isSome then
+      let policy ← plan.finalTokenOverflowBreak?
+      if index + 1 != segment.stop || state.pendingIndent?.isSome then
         none
-      let closer ← child.singleToken?
+      let token ← child.singleToken?
       let limit := state.options.lineWidth
-      let closerWidth := closer.lexeme.length
-      if state.nextTokenColumn closer + closerWidth <= limit
-          || limit < state.currentColumn then
+      let tokenWidth := token.lexeme.length
+      if state.nextTokenColumn token + tokenWidth <= limit
+          || (policy == .afterFittingPrefix && limit < state.currentColumn) then
         none
-      let indent := entryState.segmentStartColumn segment
-      if indent + closerWidth <= limit then some indent else none
+      let indent :=
+        match policy with
+        | .afterFittingPrefix => entryState.segmentStartColumn segment
+        | .atRuleBase => breakPointIndent entryState segment plan ⟨index, 0⟩
+      if indent + tokenWidth <= limit then some indent else none
     let renderPieceChildren (state : RenderState) (piece : LineBreakRules.Segment)
         (piecePlan : LayoutPlan.Plan) :=
       piece.indexes.foldlM
@@ -3509,13 +3511,14 @@ mutual
                 || (commentTriviaBeforeTree? state child).any
                     fun trivia => (SourceBoundary.ofText trivia).commentForcesBreak
               let state :=
-                if childIsDelimiterCloser && !commentForcesBreak then
+                if !commentForcesBreak then
                   let state :=
-                    if piecePlan.keepsPrefixWithChildFirstLine index then
+                    if childIsDelimiterCloser
+                        && piecePlan.keepsPrefixWithChildFirstLine index then
                       { state with pendingIndent? := none }
                     else
                       state
-                  match closerBreakIndent? state index child with
+                  match suffixBreakIndent? state index child with
                   | some indent => state.withPendingIndent indent
                   | none => state
                 else
@@ -3542,7 +3545,7 @@ mutual
           if !resolvePartialSegments then
             renderChildren state (segment.slice start stop)
           else if preserveSuffix then
-            if plan.breakClosingDelimiterOnOverflow then
+            if plan.finalTokenOverflowBreak?.isSome then
               let piece := segment.slice start stop
               let piecePlan := LayoutPlan.resolve state.context piece
               if piecePlan.mode == .balanced && piecePlan.breakPoints.isEmpty then

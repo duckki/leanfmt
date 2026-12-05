@@ -16691,6 +16691,39 @@ def assertParenthesizedInfixHeadOverflow (env : Lean.Environment) : IO Unit := d
     "the exception requires an infix and exactly one opening delimiter and identifier" "7"
     (toString (Formatter.Diagnostics.overflowOccurrences otherModule options).length)
 
+def assertConditionalInfixHeadOverflow (env : Lean.Environment) : IO Unit := do
+  let name := "Family." ++ String.ofList (List.replicate 79 'x')
+  let options : Formatter.Options := { lineWidth := 88 }
+  let notationDeclaration := "infixl:65 \" matchesValue \" => BEq.beq\n"
+  for operator in ["==", "matchesValue"] do
+    let source :=
+      notationDeclaration
+      ++ s!"def choose := if mode {operator} {name} then yes else no\n"
+    let result ←
+      Formatter.formatSourceWithEnvDetailed env source "conditional-head.lean" options
+    assertTrue "the conditional formats without fallback" (!result.fellBack)
+    let lines := result.formatted.splitOn "\n" |>.map (·.trimAscii.toString)
+    assertTextContains "the operator leads the continuation with its identifier"
+      (String.intercalate "\n" lines) s!"\n{operator} {name}\nthen\n"
+    let before ←
+      SyntaxTree.parseModuleStringWithEnv env source "conditional-head-source.lean"
+    let after ←
+      SyntaxTree.parseModuleStringWithEnv env result.formatted
+        "conditional-head-output.lean"
+    assertTrue "the standalone check accepts the complete conditional head"
+      (Formatter.Diagnostics.overflowOccurrences after options).isEmpty
+    assertTrue "the format check accepts the complete conditional head"
+      (Formatter.Diagnostics.formattingSafetyExceptions before after options).isEmpty
+  let otherLines :=
+    s!"def outside :=\n  mode\n  == {name}\n"
+    ++ s!"def withThen :=\n  if mode\n     == {name} then\n    yes\n  else\n    no\n"
+    ++ s!"def withComment :=\n  if mode\n     == {name} -- comment\n  then yes else no\n"
+    ++ s!"def withArgument :=\n  if mode\n     == {name} argument\n  then yes else no\n"
+  let otherModule ←
+    SyntaxTree.parseModuleStringWithEnv env otherLines "other-conditional-head-lines.lean"
+  assertEq "the exception requires a parsed conditional operator and one identifier" "4"
+    (toString (Formatter.Diagnostics.overflowOccurrences otherModule options).length)
+
 def assertNamespaceHeadOverflow (env : Lean.Environment) : IO Unit := do
   let name := "_root_.Namespace." ++ String.ofList (List.replicate 69 'x')
   let source := s!"open {name}\nopen {name} (witness)\nexport {name} (witness)\n"
@@ -24426,6 +24459,7 @@ def runCliAndArchitectureTests (env projectSyntaxEnv : Lean.Environment) : IO Un
   assertFormattingExceptionChecks projectSyntaxEnv
   assertSingleIdentifierTypeLineOverflow env
   assertParenthesizedInfixHeadOverflow env
+  assertConditionalInfixHeadOverflow env
   assertNamespaceHeadOverflow env
   assertDeclarationProofSuffixOverflow env
   assertInheritedOverflowKeepsOtherDiagnostics env

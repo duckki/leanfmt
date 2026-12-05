@@ -255,6 +255,11 @@ def hasRawKindAncestor (context : RuleContext) (kind : Lean.SyntaxNodeKind) : Bo
 def hasNodeKindAncestor (context : RuleContext) (kind : SyntaxTree.NodeKind) : Bool :=
   context.ancestors.any fun frame => frame.nodeKind? == some kind
 
+inductive FinalTokenOverflowBreak where
+  | afterFittingPrefix
+  | atRuleBase
+deriving BEq, Hashable, Repr
+
 structure LineBreakRule where
   name : String
   atomic : Bool := false
@@ -262,7 +267,8 @@ structure LineBreakRule where
     fun _ _ _ => false
   keepPrefixWithChildFirstLine : RuleContext → Segment → Nat → Bool := fun _ _ _ => false
   keepBaseOnPrefixBreak : Bool := false
-  breakClosingDelimiterOnOverflow : Bool := false
+  finalTokenOverflowBreak? : RuleContext → Segment → Option FinalTokenOverflowBreak :=
+    fun _ _ => none
   useExistingBreaks : RuleContext → Segment → Bool := fun _ _ => false
   mandatory : RuleContext → Segment → Bool := fun _ _ => false
   flow : RuleContext → Segment → Bool := fun _ _ => false
@@ -272,6 +278,16 @@ structure LineBreakRule where
   roundUpBaseIndentation : Bool := false
   compactBase? : Option (RuleContext → Segment → Bool) := none
   breakPoints : RuleContext → Segment → List BreakPoint := fun _ _ => []
+
+def closingDelimiterOverflowBreak? (_context : RuleContext) (segment : Segment)
+    : Option FinalTokenOverflowBreak :=
+  if segment.start == 0
+      && segment.children?.any (fun children => segment.stop == children.size)
+      && (segment.child? (segment.stop - 1) >>= SyntaxTree.Tree.singleToken?).any
+          (fun token => SpaceRules.isDelimiterCloserToken token.lexeme) then
+    some .afterFittingPrefix
+  else
+    none
 
 def boundaryBreak? (segment : Segment) (index indentLevels : Nat) : Option BreakPoint :=
   if segment.start < index && index < segment.stop then
@@ -2239,7 +2255,7 @@ def binderRule : LineBreakRule :=
         parentIsSignatureParameters context
         || parentIsRawKind context `Lean.explicitBinders
         || parentIsRawKind context `Batteries.ExtendedBinder.extBinderCollection
-    breakClosingDelimiterOnOverflow := true
+    finalTokenOverflowBreak? := closingDelimiterOverflowBreak?
     breakPoints := binderBreaks
   }
 
@@ -3355,6 +3371,29 @@ def mutualBreaks (_context : RuleContext) (segment : Segment) : List BreakPoint 
 
 /-! ### Conditionals, matches, functions, and quantifiers -/
 
+def ifConditionIdentifierOperator? : SyntaxTree.Tree → Option SyntaxTree.Token
+  | .node (.raw kind) children => do
+      if kind != `termIfThenElse && kind != `boolIfThenElse then
+        none
+      else
+        let .node (.infixChain infixKind) #[_, .leaf operator, rhs] ← children[1]? | none
+        if infixKind != `Lean.Parser.Term.proj
+            && rhs.singleToken?.any (·.role == .ident) then
+          some operator
+        else
+          none
+  | _ => none
+
+private def conditionalThenOverflowBreak? (_context : RuleContext) (segment : Segment)
+    : Option FinalTokenOverflowBreak :=
+  if segment.start == 0
+      && segment.stop == 3
+      && (ifConditionIdentifierOperator? segment.parent).isSome
+      && childStartsWithLexeme segment 2 "then" then
+    some .atRuleBase
+  else
+    none
+
 def ifThenElseBreaks (_context : RuleContext) (segment : Segment) : List BreakPoint :=
   [(3, 1), (4, 0), (5, 1)].filterMap
     fun (index, indentLevels) =>
@@ -4286,6 +4325,7 @@ def ifThenElseRule : LineBreakRule :=
     startAlignment := fun context _ => expressionHeadStartAlignment context
     inheritBase := fun context _ => spacedApplicationOwnsNestedBase context.ancestors
     roundUpBaseIndentation := true
+    finalTokenOverflowBreak? := conditionalThenOverflowBreak?
     breakPoints := ifThenElseBreaks
   }
 
@@ -4887,7 +4927,7 @@ partial def ruleFor : SyntaxTree.Tree → Option LineBreakRule
   | .node (.raw `lemma) _ => some theoremRule
   -- Transparent expression wrappers and atomic syntax.
   | .node (.raw `Lean.Parser.Term.paren) _ =>
-      some { parenRule with breakClosingDelimiterOnOverflow := true }
+      some { parenRule with finalTokenOverflowBreak? := closingDelimiterOverflowBreak? }
   | .node (.raw `Lean.Parser.Term.fun) _ => some transparentRule
   | .node (.raw `Lean.Parser.Term.nestedAction) _ => some nestedActionRule
   | .node (.raw `Lean.Parser.Term.unsafe) _ => some unsafeTermRule

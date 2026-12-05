@@ -915,7 +915,7 @@ structure Plan where
   compactBase : Bool
   tail : TailPolicy
   startAlignment : StartAlignment
-  breakClosingDelimiterOnOverflow : Bool
+  finalTokenOverflowBreak? : Option FinalTokenOverflowBreak
   breakPoints : List BreakPoint
   children : List ChildBoundaryPlan
 ```
@@ -924,10 +924,11 @@ Breakpoint normalization also lives here. Tight postfix boundaries and trailing
 separators are syntax/token planning facts; the renderer receives only legal normalized
 breakpoints and does not inspect their spelling.
 
-A rule can also allow an attached closing delimiter to break after the body is
-rendered. The fallback uses the opener's column when attaching the closer would
-overflow an otherwise fitting line. A balanced segment with internal breaks
-uses the same check in its final piece, anchored to the whole segment's opener.
+A balanced rule can also allow its final token to break when attaching it
+would overflow. A closing delimiter detaches from an otherwise fitting line
+and uses the segment's start column even when rendered in its final piece.
+A detached `then` uses the rounded base shared by the conditional's branch
+boundaries, including when the condition line already exceeds the limit.
 
 ## Line-break rules
 
@@ -952,6 +953,10 @@ inductive StartAlignment where
   | preferred
   | required
 
+inductive FinalTokenOverflowBreak where
+  | afterFittingPrefix
+  | atRuleBase
+
 structure LineBreakRule where
   name : String
   atomic : Bool := false
@@ -960,7 +965,8 @@ structure LineBreakRule where
   keepPrefixWithChildFirstLine
     : RuleContext -> Segment -> Nat -> Bool := fun _ _ _ => false
   keepBaseOnPrefixBreak : Bool := false
-  breakClosingDelimiterOnOverflow : Bool := false
+  finalTokenOverflowBreak? : RuleContext -> Segment -> Option FinalTokenOverflowBreak :=
+    fun _ _ => none
   useExistingBreaks : RuleContext -> Segment -> Bool := fun _ _ => false
   mandatory : RuleContext -> Segment -> Bool := fun _ _ => false
   flow : RuleContext -> Segment -> Bool := fun _ _ => false
@@ -2120,6 +2126,9 @@ The same parenthesized head check accepts a single infix operator in place
 of the colon when the parsed right operand starts at the opening parenthesis.
 The full line consists of the operator, opening parenthesis, and identifier
 with optional horizontal whitespace.
+For a plain conditional with a binary infix condition, the operator and its
+single-identifier right operand can also occupy one over-width line. The
+checker requires the exact two-token line and a parsed conditional operator.
 An `open` or `export` line containing only the keyword, one namespace identifier,
 and an optional opening `(` is exempt too. The checker recognizes the keyword
 from the parsed syntax and checks the complete physical line.

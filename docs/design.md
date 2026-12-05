@@ -1847,8 +1847,8 @@ else
   fallback
 ```
 
-The final condition line keeps `then`. A long infix condition wraps by its own
-infix rule before detaching the branch suffix:
+The final condition line keeps `then` when it fits. A long infix condition
+first wraps by its ordinary infix rule:
 
 ```lean
 else if rule.binding == .global
@@ -1856,6 +1856,11 @@ else if rule.binding == .global
         && !globalCompiled[ruleIndex]! then
   secondResult
 ```
+
+In a plain `if` condition, a continuation line containing only the infix
+operator and a single identifier may exceed the width limit. When the complete
+line with `then` would overflow, `then` starts on a line at the conditional's
+base, aligned with `else`.
 
 Accepted source breaks between branch boundaries can keep an intentional
 multiline conditional even when a flatter form fits. Because conditionals are

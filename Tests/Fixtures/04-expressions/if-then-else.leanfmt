@@ -12,6 +12,20 @@ def ifElseAfterLeadingDotConstructor : Result :=
 
 def compactLongIfThenElse : Result :=
   if fieldResponseName == responseName then some response else lookupResponseField? responseName rest
+
+namespace FormatterExamples.Expressions.Conditionals.QualifiedComparison.Mode
+def string : Nat := 0
+def repr : Nat := 1
+end FormatterExamples.Expressions.Conditionals.QualifiedComparison.Mode
+
+def keepOperatorWithLongCondition (mode : Nat) : Nat :=
+  id (if mode == _root_.FormatterExamples.Expressions.Conditionals.QualifiedComparison.Mode.string then 1 else 0)
+
+def detachThenWhenOnlySuffixOverflows (mode : Nat) : Nat :=
+  id (if mode == _root_.FormatterExamples.Expressions.Conditionals.QualifiedComparison.Mode.repr then 1 else 0)
+
+def keepThenWhenSuffixFits (mode : Nat) : Nat :=
+  id (if mode == FormatterExamples.Expressions.Conditionals.QualifiedComparison.Mode.repr then 1 else 0)
 -----------------------------------------------------------------------------------------
 -- leanfmt: expected output below (DO NOT EDIT)
 -----------------------------------------------------------------------------------------
@@ -32,3 +46,34 @@ def compactLongIfThenElse : Result :=
     some response
   else
     lookupResponseField? responseName rest
+
+namespace FormatterExamples.Expressions.Conditionals.QualifiedComparison.Mode
+def string : Nat := 0
+def repr : Nat := 1
+end FormatterExamples.Expressions.Conditionals.QualifiedComparison.Mode
+
+def keepOperatorWithLongCondition (mode : Nat) : Nat :=
+  id
+    (if mode
+        == _root_.FormatterExamples.Expressions.Conditionals.QualifiedComparison.Mode.string
+      then
+        1
+      else
+        0)
+
+def detachThenWhenOnlySuffixOverflows (mode : Nat) : Nat :=
+  id
+    (if mode
+        == _root_.FormatterExamples.Expressions.Conditionals.QualifiedComparison.Mode.repr
+      then
+        1
+      else
+        0)
+
+def keepThenWhenSuffixFits (mode : Nat) : Nat :=
+  id
+    (if mode
+        == FormatterExamples.Expressions.Conditionals.QualifiedComparison.Mode.repr then
+        1
+      else
+        0)

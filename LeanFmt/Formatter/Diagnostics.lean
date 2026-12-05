@@ -625,11 +625,14 @@ private def OverflowTokenIndex.ofModule (moduleTree : SyntaxTree.Module)
 
 private def OverflowTokenIndex.intersecting (index : OverflowTokenIndex)
     (start stop : String.Pos.Raw)
+    (maxCandidates? : Option Nat := none)
     : List (SyntaxTree.Token × Nat) :=
   Id.run do
     let first :=
       lowerBound index.tokens.size fun i => index.farthestStops[i]?.any (start < ·)
     let pastLast := tokenStartLowerBound index.tokens stop
+    if maxCandidates?.any (fun limit => limit < pastLast - first) then
+      return []
     let mut result := []
     for i in [first:pastLast] do
       if let some token := index.tokens[i]? then
@@ -811,8 +814,22 @@ private partial def parenthesizedInfixOperators (tree : SyntaxTree.Tree)
           (fun positions child => parenthesizedInfixOperators child positions) positions
   | _ => positions
 
+private partial def conditionalInfixOperators (tree : SyntaxTree.Tree)
+    (positions : Std.HashSet Nat := {})
+    : Std.HashSet Nat :=
+  match tree with
+  | .node _ children =>
+      let positions :=
+        (LineBreakRules.ifConditionIdentifierOperator? tree).map
+          (fun token => positions.insert token.span.start.byteIdx)
+        |>.getD positions
+      children.foldl (fun positions child => conditionalInfixOperators child positions)
+        positions
+  | _ => positions
+
 private def isSingleIdentifierHeadLine (source : String) (tokenIndex : OverflowTokenIndex)
-    (typeColons infixOperators declarationSuffixes : Thunk (Std.HashSet Nat))
+    (typeColons parenthesizedOperators conditionOperators declarationSuffixes
+      : Thunk (Std.HashSet Nat))
     (lineStart overflowStart contentStop : String.Pos.Raw)
     : Bool :=
   let horizontal := hasOnlyHorizontalWhitespaceBetween source
@@ -821,19 +838,24 @@ private def isSingleIdentifierHeadLine (source : String) (tokenIndex : OverflowT
       name.role == .ident && horizontal previous.span.stop name.span.start
   let endsWithIdentifier :=
     fun previous name => identifierAfter previous name && name.span.stop == contentStop
-  match tokenIndex.intersecting lineStart contentStop with
+  match tokenIndex.intersecting lineStart contentStop (some 3) with
   | (marker, _) :: rest =>
       let isTypeColon (_ : Unit) :=
         marker.lexeme == ":" && typeColons.get.contains marker.span.start.byteIdx
-      horizontal lineStart marker.span.start
+      lineStart <= marker.span.start
+      && horizontal lineStart marker.span.start
       && (match rest with
-          | [(name, _)] => endsWithIdentifier marker name && isTypeColon ()
+          | [(name, _)] =>
+              endsWithIdentifier marker name
+              && (isTypeColon ()
+                  || (marker.role == .atom
+                      && conditionOperators.get.contains marker.span.start.byteIdx))
           | [(first, _), (last, _)] =>
               if first.lexeme == "(" then
                 horizontal marker.span.stop first.span.start
                 && endsWithIdentifier first last
                 && (isTypeColon ()
-                    || infixOperators.get.contains marker.span.start.byteIdx)
+                    || parenthesizedOperators.get.contains marker.span.start.byteIdx)
               else
                 marker.lexeme == ":"
                 && last.lexeme == ":="
@@ -895,7 +917,9 @@ private def overflowOccurrencesWith
     else
       []
   let typeColons := Thunk.mk fun _ => typeAnnotationColons moduleTree.tree
-  let infixOperators := Thunk.mk fun _ => parenthesizedInfixOperators moduleTree.tree
+  let parenthesizedOperators :=
+    Thunk.mk fun _ => parenthesizedInfixOperators moduleTree.tree
+  let conditionOperators := Thunk.mk fun _ => conditionalInfixOperators moduleTree.tree
   let namespaceKeywords := Thunk.mk fun _ => namespaceCommandKeywords moduleTree.tree
   let declarationSuffixes :=
     Thunk.mk fun _ => declarationSuffixPositions moduleTree.rawSyntax
@@ -913,10 +937,9 @@ private def overflowOccurrencesWith
           line.toList.dropWhile (fun char => char == ' ' || char == '\t') |>.length
         let content := line.trimAsciiStart
         if options.lineWidth < line.length
-            && !((content.startsWith ":" || content.contains '(')
-                  && isSingleIdentifierHeadLine moduleTree.source tokenIndex typeColons
-                      infixOperators declarationSuffixes lineStart overflowStart
-                      contentStop)
+            && !(isSingleIdentifierHeadLine moduleTree.source tokenIndex typeColons
+                  parenthesizedOperators conditionOperators declarationSuffixes
+                  lineStart overflowStart contentStop)
             && !((content.startsWith "open" || content.startsWith "export")
                   && isNamespaceHeadLine moduleTree.source tokenIndex namespaceKeywords
                       lineStart contentStop)
