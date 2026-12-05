@@ -13173,6 +13173,31 @@ def assertMathlibOwnershipConsistencyShapes (env : Lean.Environment) : IO Unit :
       "nested-have-ownership-formatted.lean"
   assertEq "nested have formatting is idempotent" nestedHaveFormatted nestedHaveAgain
 
+  let typeName := "_root_.Proofs." ++ String.ofList (List.replicate 72 't')
+  let projection := "_root_.Functions." ++ String.ofList (List.replicate 55 'p')
+  let theoremHeader := "theorem wrappingAttachedHaveProof (n : Nat) : True := by\n"
+  let proof :=
+    "    cases n with\n"
+    ++ "    | zero => trivial\n"
+    ++ "    | succ n => trivial\n"
+    ++ "  exact references\n"
+  let source :=
+    theoremHeader ++ s!"  have references : {typeName} ({projection} n) := by\n" ++ proof
+  let expected :=
+    theoremHeader
+    ++ "  have references\n"
+    ++ s!"      : {typeName}\n"
+    ++ s!"          ({projection}\n"
+    ++ "            n) := by\n"
+    ++ proof
+  let firstPass ←
+    Formatter.Internal.formatPassWithEnv env source "wrapping-attached-have-proof.lean"
+  assertEq "the first pass wraps a have header with a nested elimination proof"
+    expected firstPass
+  let stablePass ←
+    Formatter.Internal.formatPassWithEnv env firstPass "wrapping-attached-have-proof.lean"
+  assertEq "the next pass keeps the assigned proof layout" firstPass stablePass
+
   let detachedHaveProofSource :=
     "theorem detachedHaveProofOwnership (n : Nat) : True := by\n"
     ++ "  have h :\n"

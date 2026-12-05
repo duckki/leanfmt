@@ -627,9 +627,6 @@ private def exposeAssignedProofBody? (split : OwnedProofBodySplit)
       | .node (.proofBody _) _ => true
       | _ => false
   let proofBody ← bodyChildren[proofIndex]?
-  let introducerStartsNewLine := !sharesSourceLineWith split.before split.body
-  if proofBody.containsIntrinsicTacticLayoutOwner && !introducerStartsNewLine then
-    none
   let bodySplit :=
     splitNodeAroundChild bodyKind bodyChildren proofIndex
       { before := .missing, body := proofBody, after := .missing }
@@ -889,8 +886,12 @@ private def annotateTacticNode
         | .node _ shellChildren =>
             let shell :=
               if groupKind == .tacticAssignmentProof then
-                .node (.tactic kind summary.containsSequence false false false)
-                  #[.node .suffixGroup shellChildren]
+                let header := .node .suffixGroup shellChildren
+                if split.body.containsIntrinsicTacticLayoutOwner then
+                  header
+                else
+                  .node (.tactic kind summary.containsSequence false false false)
+                    #[header]
               else if isSpacedApplication then
                 .node (.tactic kind summary.containsSequence false false true)
                   shellChildren
