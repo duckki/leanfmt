@@ -612,7 +612,7 @@ private def splitNodeAroundChild (kind : NodeKind) (children : Array Tree)
     after := nodeOrMissing kind suffixChildren
   }
 
-private def exposeAssignedProofBody? (split : OwnedProofBodySplit)
+private def exposeAssignedProofBody? (kind : SyntaxNodeKind) (split : OwnedProofBodySplit)
     : Option OwnedProofBodySplit := do
   if split.before.tokens.back?.map (·.lexeme) != some ":=" then
     none
@@ -632,9 +632,26 @@ private def exposeAssignedProofBody? (split : OwnedProofBodySplit)
       { before := .missing, body := proofBody, after := .missing }
   if bodySplit.after != .missing then
     none
+  let header :=
+    match kind, split.before with
+    | `Lean.Parser.Tactic.obtain,
+      .node (.raw `null)
+        #[
+          keyword,
+          pattern,
+          typeSpec@(.node (.raw `null) #[.leaf colon, _]),
+          assignment
+        ] =>
+        if colon.lexeme == ":" && hasContentToken pattern then
+          let header : Tree :=
+            .node .declarationHeader #[.node .suffixGroup #[keyword, pattern], typeSpec]
+          .node .suffixGroup #[header, assignment]
+        else
+          split.before
+    | _, _ => split.before
   some
     {
-      before := .node .suffixGroup #[split.before, bodySplit.before]
+      before := .node .suffixGroup #[header, bodySplit.before]
       body := proofBody
       after := split.after
     }
@@ -879,7 +896,7 @@ private def annotateTacticNode
           match assignedSplit? with
           | some _ => (NodeKind.tacticAssignmentProof, split)
           | none =>
-              match exposeAssignedProofBody? split with
+              match exposeAssignedProofBody? kind split with
               | some assigned => (NodeKind.tacticAssignmentProof, assigned)
               | none => (NodeKind.suffixGroup, split)
         match split.before with

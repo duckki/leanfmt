@@ -817,6 +817,17 @@ have hpreserve' :
   simpa [a, b] using hpreserve
 ```
 
+A typed `obtain` with an assigned `by` proof can use the same declaration header
+break as `have`. When the header wraps before its type, the pattern stays beside
+`obtain` and the `:` starts at the declaration continuation indentation.
+
+```lean
+obtain ⟨rootVal,rootTy,field,storage,cell,assigned,path,view⟩
+    : Location.HasType src lim roots active address (.integer signed width) := by
+  cases held.argumentsTyping with
+  | cons ref _ => exact witness
+```
+
 Parser-owned tactic headers use the same hierarchy. Their assignment value
 breaks first; if the remaining typed header is still too long, it may then
 break before `:` without detaching the pattern from the tactic head:

@@ -1671,6 +1671,9 @@ Optional single-value tactic assignments are regrouped in the syntax tree into a
 definition with a parser-owned header, assignment token, and value. This exposes the
 ordinary value boundary for `obtain`-shaped syntax without a tactic-specific break rule.
 Absent assignments and multi-value assignment clauses retain their original shape.
+When an assigned `obtain` proof is exposed separately from its header, the tactic
+keyword and pattern form the head of a declaration header with the optional type.
+This reuses the signature break before `:` and the assigned proof body layout.
 
 The renderer resolves this alternative into its immutable `TreeLayoutFacts`, refreshing
 the original-emission and multiline summaries along the changed path. Flat probes,

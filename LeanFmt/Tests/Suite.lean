@@ -13198,6 +13198,26 @@ def assertMathlibOwnershipConsistencyShapes (env : Lean.Environment) : IO Unit :
     Formatter.Internal.formatPassWithEnv env firstPass "wrapping-attached-have-proof.lean"
   assertEq "the next pass keeps the assigned proof layout" firstPass stablePass
 
+  let theoremHeader := "theorem wrappingAttachedObtainProof (n : Nat) : True := by\n"
+  let head := "  obtain ⟨rootVal,rootTy,field,storage,cell,assigned,path,view⟩"
+  let type := "Location.HasType src lim roots active address (.integer signed width)"
+  let proof :=
+    "    cases n with\n"
+    ++ "    | zero => trivial\n"
+    ++ "    | succ n => trivial\n"
+    ++ "  exact True.intro\n"
+  let source := theoremHeader ++ s!"{head} :\n      {type} := by\n" ++ proof
+  let expected := theoremHeader ++ s!"{head}\n      : {type} := by\n" ++ proof
+  let firstPass ←
+    Formatter.Internal.formatPassWithEnv env source "wrapping-attached-obtain-proof.lean"
+  assertEq "a typed obtain proof uses the declaration header break" expected firstPass
+  assertTrue "typed obtain proof formatting preserves code"
+    (← codePreservedIgnoringWhitespace env source firstPass)
+  let stablePass ←
+    Formatter.Internal.formatPassWithEnv env firstPass
+      "wrapping-attached-obtain-proof.lean"
+  assertEq "the next pass keeps the typed obtain header layout" firstPass stablePass
+
   let detachedHaveProofSource :=
     "theorem detachedHaveProofOwnership (n : Nat) : True := by\n"
     ++ "  have h :\n"
