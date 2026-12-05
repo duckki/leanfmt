@@ -16,11 +16,6 @@ The v1.0.0 preparation changes documentation and the package version only. It
 carries forward that validation because the formatter, parser, dependencies,
 and toolchain are unchanged. The [stability policy](stability.md) defines the
 release commitments under review.
-
-Hex is no longer a validation target or release blocker. Its incomplete runs
-remain historical measurements, not evidence of a complete pass or a general
-solution to concurrent-worker memory pressure.
-
 ## Progress
 
 ### Release validation
@@ -43,17 +38,9 @@ formatting-correctness failures.
 
 ### Aggregate worker memory
 
-The last ordinary pinned-Hex run used ten automatic workers and stopped at the
-12 GiB safety guard after 547.2s (12.064 GiB), not an observed OOM. The GFq
-conformance worker used 7.013 GiB, the GFq benchmark worker 2.437 GiB, and the
-remaining processes 2.614 GiB. All 658 comparable completed outputs matched the
-preceding run; no source changes or post-format builds were applied.
-Log: `.scratch/hex-inspection-normal.log`.
-
-The user accepts up to 9 GiB for the isolated module and the remaining roughly
-0.5 GiB formatter overhead. Memory-aware scheduling is deferred, not part of
-the replacement checkpoint. Do not silently reduce normal worker counts or
-raise the safety guard. Hex measurements below are historical controls only.
+Memory-aware scheduling remains deferred. Measure peak physical footprint across
+the formatter process group, including compressed memory. Use the same inputs,
+diagnostics, and worker count for baseline and candidate runs.
 
 ### Required prefix elaboration and evaluation cost
 
@@ -63,19 +50,16 @@ attribute [local simp] evidence
 ```
 
 Standalone attributes, deriving, and unaudited declaration metadata retain
-complete-prefix replay. Hex's `HexGF2/Basic.lean` exercises
-remaining `ext` and `inline` metadata costs. Audit active implementations before
+complete-prefix replay. Audit active implementations before
 extending the neutral-effect classifier; attribute spelling alone is insufficient.
 Unknown handlers must still observe complete declarations, proofs, and attributes.
 Native snapshots require unchanged syntax and positions, so do not share final
 state with independent idempotency parses or guess source dependencies.
 Explicit parser-neutral contracts can avoid unnecessary replay but cannot bound
 arbitrary proof elaboration that a later unaudited observer requires.
-Hex's `conformance/HexNumberFieldTower/Conformance.lean` passes formatting and
-diagnostics but takes 429s with one worker. A stack sample shows `#guard` expression
-evaluation through Lean's IR interpreter during convergence replay, not layout
-search. Establish a same-input baseline before calling this a regression; retain
-independent parsing and complete state when investigating reuse.
+A later observer such as `#guard` can make frontend replay expensive. Profile
+elaboration and evaluation separately from layout, and retain independent
+parsing and complete state when investigating reuse.
 
 ### Cascading join retry cost
 
@@ -174,129 +158,10 @@ The complete default-width Ephemeris run took 178s with 2.982 GiB peak
 process-group physical footprint; log: `.scratch/ephemeris-default-checkpoint.log`.
 Flare's result is in `.scratch/ephemeris-flare-checkpoint.log`; that earlier
 466s combined run includes the superseded Ephemeris width-100 control and peaked
-at 4.471 GiB. Memory pressure remained normal. These are new project baselines,
-not same-input performance comparisons with Hex or an earlier formatter.
+at 4.471 GiB. Memory pressure remained normal.
 Both original checkouts remain clean.
 Checkpoint manifests are recorded under
 `.scratch/external-validation/logs/{chebyshev-ephemeris,flare-lean}/`.
-
-### Inspection deferral and frontend overhead
-
-With the allocator correction held fixed, audited print deferral formats the
-same 51-file Hex proof-probe group in 8.4s / 0.441 GiB, versus 98.2s / 2.722 GiB
-before deferral. Preservation, overflow, fallback, and independent idempotency
-checks also pass (4.3s / 0.441 GiB with warm imports). Both outputs are
-byte-identical to the allocator-only control. These are isolated exact-import
-worker controls, not a full automatic-worker checkpoint.
-The full local build/test/lint/fixture/self-format/dry-check gate passes in
-198.5s / 4.051 GiB, with no fixture changes or diagnostic exceptions. The Lean
-4.33.0-rc1 compatible build and smoke suite pass in 58.4s / 2.585 GiB, including
-private/exported parser-effect checks and native-library proof replay. Hex's
-source checkout remains clean; no whole-project post-format build ran.
-
-Separate serialized controls use unchanged `conformance/HexGFq/CrossCheck.lean`
-at Hex `9dcefd01`, Lean 4.33.0-rc1, module-specific native libraries/plugins,
-default internal thread settings, and width 100 for formatting. Native compilation
-emits `.olean`, `.ilean`, and C artifacts outside the checkout's build outputs.
-
-| Control | Time | Peak process-group footprint |
-| --- | --- | --- |
-| Normal Lean compilation | 33.3s | 7.220 GiB |
-| Lean compilation with full snapshots | 42.7s | 8.001 GiB |
-| Formatter parsing/replay only, once | 45.5s | 7.078 GiB |
-| Formatter parsing/replay twice, no rendering | 86.7s | 8.046 GiB |
-| Ordinary formatting | 85.2s | 8.629 GiB |
-| Formatting with exceptions and independent idempotency | 134.5s | 7.846 GiB |
-
-Ordinary formatting therefore has measurable overhead even without validation.
-Lean's normal compiler minimizes command snapshots; resumable parser replay
-retains more state. Repeated parsing alone reproduces much of the extra cost,
-and formatting reparses changed output for preservation and convergence. These
-single-run peaks are not additive or necessarily monotonic: the remaining
-approximately 0.58 GiB difference between two parses and formatting is not fully
-attributed. Do not label it all renderer state or claim diagnostics alone caused
-the overhead. Formatting with and without diagnostics produced identical output.
-`#guard` remains on the frontend path, so print deferral does not remove this
-GFq work. Logs are `.scratch/inspection-memory-*.log` and
-`.scratch/inspection-proof-group-{plain,checked}.log`.
-
-### Allocator diagnosis
-
-On the same Hex `HexAddition64.lean` source and Lean 4.33.0-rc1, the version
-before authoritative prefix replay (`b6126ab`) used 0.445 GiB / 7.4s, while
-`72648eb` used 2.666 GiB / 11.5s. The older parser did not elaborate the pending
-proof for `#print axioms`; the import-only control used 0.428 GiB. Restoring that
-old parser shortcut would lose complete-prefix semantics and is not the fix.
-
-The newer compatible binary also defined its own mimalloc symbols alongside
-`libleanshared`. The link map identified `libleanrt.a(static.c.o)`; allocator
-statistics showed separate allocation domains. Waiting for frontend child tasks,
-using one internal Lean thread, and aggressive allocator purging did not cure the
-growth. None of those experiments is retained in production.
-
-The 51-file exact-import proof-probe group exceeded 8 GiB after 33.3s before the
-fix. A shared-only linkage control completed all 51 in 99.5s / 2.721 GiB. The
-production correction completed the same group in 98.2s / 2.722 GiB, with
-byte-identical output, without changing parser policy. Its normal ten-worker run
-completed this group at about 2.6 GiB, then reached a separate GFq concurrency
-cutoff. The isolated production control is recorded in
-`.scratch/hex-memory-allocator-proof-group.log`.
-The full-run log is `.scratch/hex-9dcefd01-shared-allocator-normal.log`; partial
-output is `hex/.lake/leanfmt-normal.SRx9Lw/`. All 660 rewritten files are
-byte-identical to the archived formatting output. This does not establish a full
-formatting, diagnostic, or post-format-build pass.
-
-### Historical Hex evidence
-
-The ordinary-formatting control used formatter `72648eb` on the pinned older
-checkout, one invocation over 873 original input copies, width 100, automatic
-workers, no diagnostic flags, and no parser integration. It reused the project's
-ordered native libraries/plugins and freshly built import artifacts. The guard
-stopped it after 197.0s at 12.003 GiB.
-The log is `.scratch/hex-9dcefd01-normal-format.log`, and partial output is in
-`hex/.lake/leanfmt-normal.sDcyLe/` within the external-validation directory.
-This is not a normal-formatting pass, nor a controlled diagnostic-overhead
-comparison: the validator also changes batching and enables the audited adapter.
-
-The pinned-revision run used formatter `72648eb`, automatic worker counts, width
-100, and the audited LeanBench integration. Its dependency cache restored 8,595
-artifacts in 69.6s at a peak process-group footprint of 0.642 GiB. The compatible
-formatter built in 29s, the default Hex build passed in 870s, and Lake source
-resolution passed in 674s. Of 889 selected files, 873 were Lake-owned; 16 unowned
-files were reported and skipped, matching the earlier checkout's scope.
-
-Formatter batches 1-6 passed in 122/113/66/163/128/90s respectively (682s total).
-The guard stopped batch 7 at 12.081 GiB after 2,345.1s for the full attempt.
-No formatter diagnostic preceded the resource cutoff. All 600 completed outputs
-are byte-identical to the archived prior staging, but that earlier run was also
-incomplete. There is no whole-project formatting time or post-format build pass.
-The full log is `.scratch/hex-9dcefd01-72648eb-full-validation.log`.
-
-The whole-project attempt used formatter `72648eb`, Hex
-`237ad74f70ab885fb4c168a64c948f4d16810196`, width 100, one formatter worker,
-`LEAN_NUM_THREADS=1`, and a 12 GiB guard. Lake cache supplied all 8,908 requested
-dependency artifacts. The run stopped during the initial native build;
-it provides no whole-project formatter timing, diagnostic pass, or formatting
-regression verdict. The log is `.scratch/hex-72648eb-full-validation.log`.
-Old logs and staging were preserved in
-`.scratch/hex-before-72648eb-validation.tar.gz`; they do not validate this revision.
-
-Completed controls on the same Hex revision and Lean 4.34.0 remain valid:
-
-| CrossCheck run | Time | Peak process-group footprint |
-| --- | --- | --- |
-| Native build, dependencies already built | 31.3s | 6.383 GiB |
-| Formatter `53a1091`, width 100 and all requested diagnostics | 136.3s | 9.270 GiB |
-| Formatter `72648eb`, identical settings | 133.8s | 7.122 GiB |
-
-The formatter outputs are byte-identical and pass preservation, actionable
-overflow, fallback, and independent idempotency checks. Lazy defaults reduce the
-measured peak by 2.148 GiB (about 23%); wall time is approximately unchanged.
-These single-file controls do not include a post-format build or replace the
-whole-project gate. Output is in `.scratch/hex434-lazy-default/CrossCheck.lean`,
-with the baseline in `.scratch/hex434-runtime-fixed/CrossCheck.lean`.
-The imports-only `import HexGFq.Basic` control drops from 6.5s / 2.371 GiB to
-3.8s / 0.357 GiB with unchanged exact imports, libraries, plugins, and diagnostics.
 
 ### Local and release gates
 

@@ -468,12 +468,12 @@ Private and exported import checks run in separate test subprocesses.
 The same groups cover temporary simple, scoped, selected, and renamed opens around
 deferred declarations, scope restoration, later proof observers, and overridden
 open handlers. Standalone opens remain on the full replay path.
-For external performance checks, Hex's `HexGF2/Clmul.lean` exercises this policy
-with `expose`, `simp`, `grind`, `extern`, and option-wrapped expensive proofs.
-Use its exact import environment, width 100, preservation, and idempotency checks.
-Compare the file separately from worker/import startup, then run the complete
-containing batch. A `formatted` message counts a changed file, not every completed
-file; unchanged sources produce no such message.
+
+For external performance checks, compare the same input and exact import
+environment with the same width and diagnostics. Measure the file separately
+from worker and import startup, then run the complete containing batch.
+The `formatted` message appears only for changed files.
+
 `assertReviewedHeaderAndContinuationOwnership` covers empty assignment headers,
 absent `finally` continuations before a suffix, and quantified `suffices` continuations,
 with preservation and idempotency checks.
@@ -497,20 +497,12 @@ Setup fingerprints accept the audited private/exported import views. Other impor
 versions fail explicitly and need another audit; spelling alone never enables the
 adapter. Disable the option to retain conservative full replay.
 
-Use `bench/HexGFqField/Bench.lean` as the isolated memory regression control with
-width 100, preservation, idempotency, one worker, and compressed-inclusive memory
-measurement. This avoids an unnecessary proof replay, not the cost of an arbitrary
-proof that a later genuine observer requires. Do not replace such proofs or suppress
-diagnostics when a bounded validation run stops.
-
-For a remaining replay memory spike, compare native Lean on the unchanged source,
-then isolate the last elaborating command. A replay trigger can be later than the
-expensive declaration. Hex's `conformance/HexGFq/CrossCheck.lean`, for example,
-triggers replay at `#guard`, but its degree-32 `packedCert_check` proof is where
-plain `decide` exceeds the memory bound. A separate copy using `decide +kernel`
-builds with much less memory. Such a change belongs in the target project: it must
-not be applied silently by the formatter or counted as validation of the original
-revision. Native, original, and modified-source measurements are separate controls.
+For a replay memory spike, isolate the input with one worker and measure peak
+physical footprint including compressed memory. Compare with native Lean on
+the unchanged source, then isolate the last elaborating command. A later observer
+such as `#guard` can trigger replay of an earlier expensive proof. Treat a modified
+source file as a separate control and keep preservation and idempotency checks
+enabled for validation of the original input.
 
 ### Local performance controls
 
