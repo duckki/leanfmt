@@ -50,4 +50,34 @@ def commandHandlers (env : Environment) (kind : SyntaxNodeKind) : List Name :=
   (Elab.Command.commandElabAttribute.getEntries env kind).map (·.declName)
   ++ (Elab.macroAttribute.getEntries env kind).map (·.declName)
 
+partial def hasSyntaxMacro (env : Environment) : Syntax → Bool
+  | .node _ kind children =>
+      !(Elab.macroAttribute.getEntries env kind).isEmpty
+      || children.any (hasSyntaxMacro env)
+  | _ => false
+
+private def isImportedAttributeTarget (context : Parser.ParserModuleContext)
+    (target : Ident)
+    : Bool :=
+  match target.raw with
+  | .ident _ _ name [] =>
+      match ResolveName.resolveGlobalName context.env context.options
+              context.currNamespace context.openDecls name with
+      | [(resolved, [])] => context.env.isImportedConst resolved
+      | _ => false
+  | _ => false
+
+/-- The core local `cbv_opaque` handler updates evaluator metadata only.
+Postpone the command so that a later full replay still applies it in source order. -/
+def canPostponeAttribute (context : Parser.ParserModuleContext) (command : Syntax)
+    : Bool :=
+  if let `(attribute [local cbv_opaque] $targets:ident*) := command then
+    let env := context.env
+    commandHandlers env command.getKind == [`Lean.Elab.Command.elabAttr]
+    && (getAttributeImpl env `cbv_opaque).toOption.any (·.ref == `cbvOpaqueAttr)
+    && !hasSyntaxMacro env command
+    && targets.all (isImportedAttributeTarget context)
+  else
+    false
+
 end LeanFmt.ParserEffects

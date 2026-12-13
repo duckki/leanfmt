@@ -285,6 +285,56 @@ private def assertInspectionCommands (env : Environment) : IO Unit := do
       assertTrue "additional print handlers and macros require complete prefix replay"
         (SyntaxTree.commandParseAction replaced.commandState.env stx == .frontend)
 
+private def assertLocalCbvOpaquePostpones (env : Environment) : IO Unit := do
+  let sourcePrefix :=
+    (if env.header.isModule then "public section\n" else "")
+    ++ "open Lean Elab Command\n"
+    ++ "section\n"
+    ++ "theorem cbvEvidence : True := by exact True.intro\n"
+  let attributeCommand := "attribute [local cbv_opaque] Nat.add\n"
+  let input :=
+    Parser.mkInputContext (sourcePrefix ++ attributeCommand ++ "end\n") "cbv-prefix.lean"
+  let initial ← initialState env input
+  let deferred ← SyntaxTree.parseModuleCommandsQuiet input initial true initial
+  assertTrue "a local cbv_opaque on an imported constant leaves the proof postponed"
+    (!deferred.commandState.env.contains `cbvEvidence)
+  let context := SyntaxTree.parserModuleContext initial.commandState
+  for command
+      in [
+        "attribute [local cbv_opaque] Nat.add cbvEvidence",
+        "attribute [local cbv_opaque, local simp] Nat.add",
+        "attribute [cbv_opaque] Nat.add",
+        "attribute [-cbv_opaque] Nat.add"
+      ] do
+    let stx ← IO.ofExcept (Parser.runParserCategory env `command command)
+    assertTrue "other attribute commands retain the frontend path"
+      (!LeanFmt.ParserEffects.canPostponeAttribute context stx)
+  let source :=
+    sourcePrefix
+    ++ attributeCommand
+    ++ "run_cmd do\n"
+    ++ "  let env ← getEnv\n"
+    ++ "  let some (.thmInfo proof) := env.find? `cbvEvidence\n"
+    ++ "    | throwError \"missing theorem\"\n"
+    ++ "  unless proof.value.isConstOf `True.intro do throwError \"missing proof body\"\n"
+    ++ "  unless (Lean.Meta.Tactic.Cbv.cbvOpaqueExt.getState env).contains `Nat.add do\n"
+    ++ "    throwError \"missing local evaluator attribute\"\n"
+    ++ "  elabCommand (← `(notation:max \"cbvReplayProof%\" => cbvEvidence))\n"
+    ++ "example : True := cbvReplayProof%\n"
+    ++ "end\n"
+  assertElaborates env source
+  let input := Parser.mkInputContext source "cbv-observer.lean"
+  let initial ← initialState env input
+  let parsed ← SyntaxTree.parseModuleCommandsQuiet input initial true initial
+  let reference ← SyntaxTree.replayModulePrefix input initial source.rawEndPos
+  assertTrue "full replay restores the postponed proof and evaluator metadata"
+    (Formatter.Diagnostics.syntaxSignature (mkListNode parsed.commands)
+      == Formatter.Diagnostics.syntaxSignature (mkListNode reference.commands))
+  let formatted ← Formatter.formatSourceWithEnvDetailed env source "cbv-observer.lean"
+  assertTrue "local evaluator attribute formatting does not fall back"
+    (!formatted.fellBack)
+  assertElaborates env formatted.formatted
+
 private def assertFailedReplayCancelsEarlierTask (env : Environment) : IO Unit := do
   let source := "def beforeError := 1\nneutralReplayTask\ndef incomplete := )\n"
   let rejected ←
@@ -311,6 +361,7 @@ def run (level : OLeanLevel := .private) : IO Unit := do
   assertScopedOpenDeclarations env
   assertIntegrationOptions
   assertInspectionCommands env
+  assertLocalCbvOpaquePostpones env
   assertFailedReplayCancelsEarlierTask env
 
 end LeanFmt.Tests.ParserEffects

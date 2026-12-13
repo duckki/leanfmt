@@ -4502,15 +4502,9 @@ def commandHandlerParseAction : Name → CommandParseAction
   | `Lean.Elab.Command.elabPrintAxioms => .postpone
   | _ => .frontend
 
-private partial def syntaxHasAttributeMacro (env : Environment) : Syntax → Bool
-  | Syntax.node _ kind children =>
-      !(Elab.macroAttribute.getEntries env kind).isEmpty
-      || children.any (syntaxHasAttributeMacro env)
-  | _ => false
-
 private def attributeCanPostpone (env : Environment) (attrInstance : Syntax) : Bool :=
   Id.run do
-    if syntaxHasAttributeMacro env attrInstance then
+    if ParserEffects.hasSyntaxMacro env attrInstance then
       return false
     let attr := attrInstance[1]
     let name :=
@@ -4774,11 +4768,13 @@ partial def parseModuleCommandsQuiet
     Parser.parseCommand inputContext context parsed.parserState {}
   let action := commandParseAction parsed.commandState.env command
   let action :=
-    if updateParserState
-        && action == .frontend
-        && !messages.hasErrors
-        && parsed.openGuard.canElaborate context command then
-      .scope
+    if updateParserState && action == .frontend && !messages.hasErrors then
+      if ParserEffects.canPostponeAttribute context command then
+        .postpone
+      else if parsed.openGuard.canElaborate context command then
+        .scope
+      else
+        action
     else
       action
   if updateParserState

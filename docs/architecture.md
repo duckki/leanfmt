@@ -120,6 +120,11 @@ Formatting a file follows this pipeline:
    `#print equations` retains the frontend path because it requests equation
    generation. `#check`, `#eval`, and `#guard` are not covered: term elaboration
    and evaluation can invoke user implementations.
+   A standalone `attribute [local cbv_opaque]` can also be postponed when Lean
+   resolves every target to a unique imported constant. The active command and
+   attribute implementations must be the audited core handlers, and the syntax
+   must have no macro handlers. The attribute updates only evaluator metadata.
+   A later frontend command still replays it in order with the pending proofs.
    Lean 4.34's `expandDefContract` macro is inactive on ordinary declarations, so
    it does not prevent their postponement. Actual contract-bearing values retain
    full replay: their expansion introduces an attributed specification theorem
@@ -181,10 +186,10 @@ Formatting a file follows this pipeline:
    compatibility guards, not cryptographic proofs of safety. There is no implicit
    project-name or command-keyword opt-in.
    Every other command, including local syntax declarations, `run_cmd`, other
-   wrappers, standalone attributes, and custom commands, runs through Lean's frontend
-   with the complete preceding source state. The frontend processes only the pending
-   prefix through that command;
-   its result becomes the next checkpoint, and quiet parsing resumes. A successful
+   wrappers, unaudited standalone attributes, and custom commands, runs through
+   Lean's frontend with the complete preceding source state. The frontend processes
+   only the pending prefix through that command. Its result becomes the next
+   checkpoint, and quiet parsing resumes. A successful
    command is not assumed independent of skipped declarations: environment absence
    queries are observations too. Earlier prefixes are not elaborated again, and the
    formatter does not try an opaque command speculatively before replaying it.

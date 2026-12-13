@@ -49,8 +49,8 @@ theorem evidence : True := by trivial
 attribute [local simp] evidence
 ```
 
-Standalone attributes, deriving, and unaudited declaration metadata retain
-complete-prefix replay. Audit active implementations before
+Unaudited standalone attributes, deriving, and unaudited declaration metadata
+retain complete-prefix replay. Audit active implementations before
 extending the neutral-effect classifier; attribute spelling alone is insufficient.
 Unknown handlers must still observe complete declarations, proofs, and attributes.
 Native snapshots require unchanged syntax and positions, so do not share final
