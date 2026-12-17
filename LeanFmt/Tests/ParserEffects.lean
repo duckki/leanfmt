@@ -216,6 +216,89 @@ private def assertIntegrationOptions : IO Unit := do
     | .error _ => pure ()
     | _ => throw <| IO.userError "invalid parser integration option accepted"
 
+private def assertGuardedExports (env : Environment) : IO Unit := do
+  let preamble := if env.header.isModule then "public section\n" else ""
+  let sourcePrefix :=
+    preamble
+    ++ "open Lean Elab Command\n"
+    ++ "namespace GuardedExport\n"
+    ++ "theorem evidence : True := by exact True.intro\n"
+    ++ "export _root_.Nat (add succ)\n"
+  let fileName := "guarded-export.lean"
+  let input := Parser.mkInputContext (sourcePrefix ++ "end GuardedExport\n") fileName
+  let initial ← initialState env input
+  let parsed ← SyntaxTree.parseModuleCommandsQuiet input initial true initial
+  assertTrue "guarded export registers aliases immediately"
+    (getAliases parsed.commandState.env `GuardedExport.add false == [`Nat.add]
+      && getAliases parsed.commandState.env `GuardedExport.succ false == [`Nat.succ])
+  assertTrue "guarded export leaves an earlier proof deferred"
+    (!parsed.commandState.env.contains `GuardedExport.evidence)
+  let source :=
+    sourcePrefix
+    ++ "run_cmd do\n"
+    ++ "  let env ← getEnv\n"
+    ++ "  let some (.thmInfo proof) := env.find? `GuardedExport.evidence\n"
+    ++ "    | throwError \"missing deferred theorem\"\n"
+    ++ "  unless proof.value.isConstOf `True.intro do throwError \"missing proof body\"\n"
+    ++ "  unless getAliases env `GuardedExport.succ false == [`Nat.succ] do\n"
+    ++ "    throwError \"missing export alias\"\n"
+    ++ "  elabCommand (← `(notation:max \"exportProof%\" => GuardedExport.evidence))\n"
+    ++ "example : True := exportProof%\n"
+    ++ "example : GuardedExport.succ (GuardedExport.add 1 2) = 4 := rfl\n"
+    ++ "end GuardedExport\n"
+  assertElaborates env source
+  let input := Parser.mkInputContext source fileName
+  let initial ← initialState env input
+  let parsed ← SyntaxTree.parseModuleCommandsQuiet input initial true initial
+  let reference ← SyntaxTree.replayModulePrefix input initial source.rawEndPos
+  assertTrue "export replay agrees with the complete frontend"
+    (Formatter.Diagnostics.syntaxSignature (mkListNode parsed.commands)
+      == Formatter.Diagnostics.syntaxSignature (mkListNode reference.commands))
+  let formatted ← Formatter.formatSourceWithEnvDetailed env source fileName
+  assertTrue "guarded export formatting does not fall back" (!formatted.fellBack)
+  assertElaborates env formatted.formatted
+  assertTrue "guarded export formatting is independently idempotent"
+    ((← Formatter.formatSourceWithEnv env formatted.formatted fileName)
+      == formatted.formatted)
+
+  let shadowedNamespace :=
+    "namespace ExportShadow\n"
+    ++ "def Nat.add : Nat := 0\n"
+    ++ "export Nat (add)\n"
+    ++ "end ExportShadow\n"
+  let competingDestination :=
+    "namespace ExportDestination\n"
+    ++ "def add : Nat := 0\n"
+    ++ "export Nat (add)\n"
+    ++ "end ExportDestination\n"
+  let overriddenHandler :=
+    "macro_rules\n"
+    ++ "  | `(export Nat (add)) => Lean.Macro.throwUnsupported\n"
+    ++ "namespace ExportOverride\n"
+    ++ "def pending : Nat := 0\n"
+    ++ "export Nat (add)\n"
+    ++ "end ExportOverride\n"
+  for (commands, deferred, aliasName, target)
+      in [
+        (
+          shadowedNamespace,
+          `ExportShadow.Nat.add,
+          `ExportShadow.add,
+          `ExportShadow.Nat.add
+        ),
+        (competingDestination, `ExportDestination.add, `ExportDestination.add, `Nat.add),
+        (overriddenHandler, `ExportOverride.pending, `ExportOverride.add, `Nat.add)
+      ] do
+    let source := preamble ++ commands
+    assertElaborates env source
+    let input := Parser.mkInputContext source "export-frontend.lean"
+    let initial ← initialState env input
+    let parsed ← SyntaxTree.parseModuleCommandsQuiet input initial true initial
+    assertTrue s!"export replays the deferred declaration {deferred}"
+      (parsed.commandState.env.contains deferred)
+    assertTrue s!"full replay exports {target} as {aliasName}"
+      (getAliases parsed.commandState.env aliasName false == [target])
+
 private def assertInspectionCommands (env : Environment) : IO Unit := do
   let inspections := ["#print evidence", "#print sig evidence", "#print axioms evidence"]
   for command
@@ -359,6 +442,7 @@ def run (level : OLeanLevel := .private) : IO Unit := do
   assertConservativeHandlers env
   assertDeferredObservers env
   assertScopedOpenDeclarations env
+  assertGuardedExports env
   assertIntegrationOptions
   assertInspectionCommands env
   assertLocalCbvOpaquePostpones env

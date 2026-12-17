@@ -467,7 +467,8 @@ formatted elaboration, independent idempotency, and integration option forwardin
 Private and exported import checks run in separate test subprocesses.
 The same groups cover temporary simple, scoped, selected, and renamed opens around
 deferred declarations, scope restoration, later proof observers, and overridden
-open handlers. Standalone opens remain on the full replay path.
+open handlers. Guarded standalone exports check immediate aliases, later proof
+replay, and fallback for competing declarations and overridden handlers.
 
 For external performance checks, compare the same input and exact import
 environment with the same width and diagnostics. Measure the file separately

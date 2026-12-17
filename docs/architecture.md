@@ -154,7 +154,8 @@ Formatting a file follows this pipeline:
    handlers must retain their audited implementations; otherwise it uses full
    replay. The temporary scope has no persistent parser effect.
 
-   `LeanFmt/ParserEffects/Open.lean` owns the standalone `open` guard.
+   `LeanFmt/ParserEffects/Open.lean` owns the shared guard for standalone
+   `open` and `export` commands.
    `SyntaxTree` records deferred commands in the guard and owns the replay
    checkpoint. The guard permits the quiet scope update when resolution is
    independent of deferred declarations. It bounds the pending names and
@@ -165,10 +166,13 @@ Formatting a file follows this pipeline:
    competing deferred name. Inline metaprogramming, non-toolchain term and tactic
    handlers, custom macros, and unrecognized pending commands keep full replay
    available. Unsupported open forms and unresolved references also replay.
-   Successful quiet opens use Lean's own elaborator to update scope and activate
-   notation. While declarations remain deferred, the fully elaborated checkpoint
-   stays before them so that a later frontend command can still observe the
-   complete prefix.
+   A guarded `export` requires the standard Lean handler, one stable source
+   namespace, and exact imported declarations for its members. If a deferred
+   declaration could overlap a destination alias, the command uses full replay.
+   Quiet opens use Lean's own elaborator to update scope and activate notation.
+   Quiet exports use Lean's own elaborator to add aliases immediately. While
+   declarations remain deferred, the fully elaborated checkpoint stays before
+   them so that a later frontend command can still observe the complete prefix.
 
    An explicit `leanfmt_parser_neutral` annotation can also postpone an active command
    elaborator or macro handler. This is a trusted implementation contract: the handler

@@ -4,7 +4,7 @@ namespace LeanFmt.ParserEffects
 
 open Lean
 
-/-! ### Standalone open commands -/
+/-! ### Standalone open and export commands -/
 
 private partial def deferredDeclarationRoot?
     (scope : Elab.Command.Scope) (env : Environment) (command : Syntax)
@@ -69,7 +69,7 @@ private partial def hasUnboundedNameEffects (env : Environment) : Syntax → Boo
       || children.any (hasUnboundedNameEffects env)
   | _ => false
 
-private def stableOpenNamespaces?
+private def stableNamespaces?
     (context : Parser.ParserModuleContext) (pending : Array (Name × Thunk Bool))
     (identifier : Ident)
     : Option (List Name) := do
@@ -137,19 +137,41 @@ private def openResolutionIsStable
   | `(Parser.Command.openDecl| $names*) =>
       (names.foldlM (m := Option) (init := context)
         fun context name => do
-          let namespaces ← stableOpenNamespaces? context pending name
+          let namespaces ← stableNamespaces? context pending name
           let openDecls :=
             namespaces.foldl (fun opens ns => .simple ns [] :: opens) context.openDecls
           return { context with openDecls }).isSome
   | `(Parser.Command.openDecl| scoped $names*) =>
-      names.all fun name => (stableOpenNamespaces? context pending name).isSome
+      names.all fun name => (stableNamespaces? context pending name).isSome
   | `(Parser.Command.openDecl| $name ($members*)) =>
-      match stableOpenNamespaces? context pending name with
+      match stableNamespaces? context pending name with
       | some [ns] =>
           members.all
             fun member =>
               openMemberResolutionIsStable context pending (ns ++ member.getId)
       | _ => false
+  | _ => false
+
+private def exportResolutionIsStable
+    (context : Parser.ParserModuleContext) (pending : Array (Name × Thunk Bool))
+    (namespaceName : Ident) (members : Array Ident)
+    : Bool :=
+  match stableNamespaces? context pending namespaceName with
+  | some [ns] =>
+      ns != context.currNamespace
+      && members.all
+          fun member =>
+            match member.raw with
+            | .ident _ _ name [] =>
+                let target := ns ++ name
+                let destination := context.currNamespace ++ name
+                name == name.eraseMacroScopes
+                && context.env.contains target
+                && context.env.isImportedConst target
+                && !pending.any
+                      fun (root, _) =>
+                        root.isPrefixOf destination || destination.isPrefixOf root
+            | _ => false
   | _ => false
 
 /-- Names that deferred commands may add since the last fully elaborated checkpoint. -/
@@ -169,17 +191,22 @@ def OpenGuard.recordDeferred
     return pending.push (root, ⟨fun _ => hasUnboundedNameEffects env command⟩)
   { deferredDeclarations? }
 
-/-- Decide whether a standalone open can use the current parser scope. -/
+/-- Decide whether a standalone open or export can use the quiet parser state. -/
 def OpenGuard.canElaborate
     (guard : OpenGuard) (context : Parser.ParserModuleContext) (command : Syntax)
     : Bool :=
-  if let `(open $declaration:openDecl) := command then
-    commandHandlers context.env command.getKind == [`Lean.Elab.Command.elabOpen]
-    && guard.deferredDeclarations?.any
-        fun pending =>
-          openResolutionIsStable context pending declaration
-          && !pending.any fun (_, unbounded) => unbounded.get
-  else
-    false
+  let canResolve (isStable : Array (Name × Thunk Bool) → Bool) :=
+    guard.deferredDeclarations?.any
+      fun pending =>
+        isStable pending && !pending.any fun (_, unbounded) => unbounded.get
+  match command with
+  | `(open $declaration:openDecl) =>
+      commandHandlers context.env command.getKind == [`Lean.Elab.Command.elabOpen]
+      && canResolve (fun pending => openResolutionIsStable context pending declaration)
+  | `(export $namespaceName ($members*)) =>
+      commandHandlers context.env command.getKind == [`Lean.Elab.Command.elabExport]
+      && canResolve
+          (fun pending => exportResolutionIsStable context pending namespaceName members)
+  | _ => false
 
 end LeanFmt.ParserEffects
