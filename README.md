@@ -65,6 +65,16 @@ Check formatting in CI:
 lake exe fmt --check -r MyProject
 ```
 
+## Using leanfmt with coding agents
+
+Copy the [leanfmt skill directory](skills/leanfmt/) from this repository,
+including its `references/` folder. For Codex, install it at
+`.agents/skills/leanfmt` in your Lean project or at `~/.agents/skills/leanfmt`
+for use across projects.
+
+Select `leanfmt` from `/skills` in Codex CLI or mention `$leanfmt` in a prompt.
+For example, ask “`$leanfmt` Why does this project's formatting check fail?”
+
 ## Usage
 
 Common options:
