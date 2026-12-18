@@ -1,7 +1,7 @@
-import Batteries.Tactic.Lint
+import Batteries.Linter
 import Lake.CLI.Main
 
-open Lean Core Batteries.Tactic.Lint
+open Lean Core Batteries.Linter
 
 def lintRoot : Name := `LeanFmt.Cli
 
@@ -22,7 +22,7 @@ def buildModule (module : Name) : IO Unit := do
 unsafe def runLinters : IO Unit := do
   initSearchPath (← findSysroot)
   buildModule lintRoot
-  let lintModule := `Batteries.Tactic.Lint
+  let lintModule := `Batteries.Linter
   unsafe Lean.enableInitializersExecution
   let env ←
     importModules #[lintRoot, lintModule] {} (trustLevel := 1024) (loadExts := true)

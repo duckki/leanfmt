@@ -78,22 +78,22 @@ there is no cross-toolchain binary compatibility promise.
 
 ## Supported Lean versions and platforms
 
-The 1.0 baseline tests these exact releases:
+The 1.0 baseline established support for these exact releases:
 
-| Lean version | Coverage |
+| Lean version | Baseline coverage |
 | --- | --- |
-| 4.36.0 | Development toolchain; full Linux CI gate and local macOS validation. |
-| 4.35.0, 4.34.1, 4.33.1, 4.32.0 | Linux builds and compatibility smoke suites. The external Flare and GraphQL builds also exercise 4.35.0. |
+| 4.36.0 | Full Linux CI gate and local macOS validation. |
+| 4.35.0, 4.34.1, 4.33.1, 4.32.0 | Linux builds and compatibility smoke suites. The external Flare and GraphQL builds also exercised 4.35.0. |
 
-The CI matrix is in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
-macOS CI additionally checks native plugin loading on the current toolchain and
-4.33.0-rc1; that focused regression does not establish general support for the
-release candidate. Other Lean releases and Windows are not covered by this
-release's validation.
+The [CI matrix](../.github/workflows/ci.yml) runs the full Linux gate on the
+development toolchain and compatibility smoke suites on one stable release from
+each of the previous four minor series. macOS CI checks native plugin loading on
+the development toolchain. Release candidates and Windows are outside this CI
+matrix.
 
-Support for the listed Lean releases remains through 1.x. Additional supported
-versions are documented with their test coverage; removing a listed version
-requires a major leanfmt release. Update dependencies with
+Support for the baseline Lean releases and any later additions remains through
+1.x, even if they rotate out of the CI matrix. Removing support requires a
+major leanfmt release. Update dependencies with
 `lake update --keep-toolchain` to retain the downstream project's Lean version.
 See the [development guide](development.md#lean-version-compatibility) for
 matching a formatter binary to the project's toolchain.

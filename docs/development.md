@@ -96,14 +96,15 @@ added to a baseline.
 
 ## Lean-version compatibility
 
-The [stability policy](stability.md#supported-lean-versions-and-platforms) lists
-the tested versions and defines when support may change. Keep that list and
-the CI matrix synchronized. The [public API contract](stability.md#public-library-api)
-identifies the library entry points covered by compatibility commitments.
+The [stability policy](stability.md#supported-lean-versions-and-platforms) defines
+when support may change and links to the rolling CI matrix. The
+[public API contract](stability.md#public-library-api) identifies the library
+entry points covered by compatibility commitments.
 
-leanfmt supports one source and release line across our current toolchain and
-supported previous minor versions. The current-toolchain CI job runs the complete
-maintenance gate. It runs each core test group in a fresh `testSuite` process so
+leanfmt supports one source and release line across Lean versions. CI tests our
+current toolchain and one stable release from each of the previous four minor
+series. The current-toolchain CI job runs the complete maintenance gate.
+It runs each core test group in a fresh `testSuite` process so
 the runner releases that group's memory before starting the next one; CI logs
 name each group as it starts and passes. Compatibility jobs select each previous
 minor version in a disposable checkout, build the released library and
@@ -128,8 +129,8 @@ both native-library and plugin requests, separately and together, using the buil
 compatibility smoke suite, plus a focused macOS CI job. `fmt` links against
 `libleanshared`; run it through `lake exe` or the target project's `lake env` so
 the matching toolchain's shared libraries are available.
-The macOS job also covers Lean 4.33.0-rc1's weak allocator exports. It checks the
-built binary with `nm -gU` and rejects embedded allocator definitions, then
+The macOS job runs on our current toolchain. It checks the built binary with
+`nm -gU` and rejects embedded allocator definitions, then
 exercises kernel-proof replay with the native library loaded. Package C flags
 route small allocations through the strong `mi_zalloc_small` entry point;
 removing this flag can silently restore duplicate allocators on older toolchains.
