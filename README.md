@@ -38,7 +38,8 @@ examples.
 ## Quick Start
 
 Add leanfmt from [Reservoir](https://reservoir.lean-lang.org/@duckki/leanfmt) to
-`lakefile.toml`, replacing `vX.Y.Z` with the Git tag you want to pin:
+`lakefile.toml`. Replace `vX.Y.Z` with a release tag that supports your
+project's Lean toolchain.
 
 ```toml
 [[require]]
@@ -65,12 +66,15 @@ Check formatting in CI:
 lake exe fmt --check -r MyProject
 ```
 
+For a standalone install, the [cached setup guide](skills/leanfmt/references/setup-and-ci.md)
+describes a launcher that builds leanfmt through Reservoir in a separate
+Lake project and keeps `lake exe fmt` as the entry point.
+
 ## Using leanfmt with coding agents
 
-Copy the [leanfmt skill directory](skills/leanfmt/) from this repository,
-including its `references/` folder. For Codex, install it at
-`.agents/skills/leanfmt` in your Lean project or at `~/.agents/skills/leanfmt`
-for use across projects.
+Copy the complete [leanfmt skill directory](skills/leanfmt/). For Codex,
+install it at `.agents/skills/leanfmt` in your Lean project or at
+`~/.agents/skills/leanfmt` for use across projects.
 
 Select `leanfmt` from `/skills` in Codex CLI or mention `$leanfmt` in a prompt.
 For example, ask “`$leanfmt` Why does this project's formatting check fail?”

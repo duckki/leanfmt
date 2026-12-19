@@ -6,10 +6,12 @@ description: Use leanfmt to format or check Lean files, set up formatting in a L
 # leanfmt
 
 Find the project's formatter command in `AGENTS.md`, the README, CI, or a
-wrapper script. Use the wrapper when it supports the requested mode and file
-scope. For a direct call, keep the project's working directory, pinned
-toolchain, and formatting options. When leanfmt is a Lake dependency, run
-`lake exe fmt` from the project root.
+wrapper script. Use an existing wrapper when it supports the requested mode
+and file scope. Run `lake exe fmt` from the target project root and keep its
+pinned toolchain and formatting options. For a cached installation, the
+launcher prepares the formatter on demand using the project's pinned version
+and cache location. The sample launcher also uses a checked-in file selection
+policy when given only formatter options.
 
 Pass the requested Lean files explicitly unless the task calls for a directory
 or project-wide run. Use `--check` for a dry run that fails on formatting drift.

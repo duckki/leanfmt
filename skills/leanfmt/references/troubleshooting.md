@@ -2,10 +2,24 @@
 
 ## Import or parser failure
 
-Reproduce one affected file with the project's wrapper or the same `fmt`
-binary under `lake env`. Record the version, command, target file, and first
-error. Check the project's `lean-toolchain` and the Lean version reported by
-`fmt --version`.
+Reproduce one affected file with the project's wrapper or `lake exe fmt`.
+Record the version, command, target file, and first error. Compare the target
+project's Lean toolchain with the Lean version reported by the formatter.
+
+```sh
+lake env lean --version
+lake exe fmt --version
+```
+
+To isolate a launcher problem, run the cached binary with `lake env` and the
+same arguments from the target root. If the launcher cannot find the executable,
+check the configured cache directory, any `LEANFMT_CACHE_ROOT` override,
+and the build output.
+
+If the command reports an unknown leanfmt version from the target directory,
+report the repo's release pin and check the resolved commit in the cache manifest.
+If the Lean versions differ, select or build the matching cache entry using the
+[setup guide](setup-and-ci.md).
 
 For missing modules, incompatible compiled imports, or an
 `environment already contains` error, compare with Lean in the same project
