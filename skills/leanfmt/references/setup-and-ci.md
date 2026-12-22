@@ -70,19 +70,21 @@ LEANFMT_CACHE_ROOT="$HOME/.cached/team-leanfmt" lake exe fmt --check
 ## Choose the default files
 
 With no explicit paths, the launcher uses the checked-in `fileSelection`.
-`.branch "origin/main"` selects Lean files changed on the branch since the
-merge base. `.staged` selects paths from the Git index and formats their
-working-tree contents. Use the base ref appropriate for the repo.
+`.branch "origin/main"` selects Lean files changed since the merge base,
+plus staged changes, unstaged edits, and unignored new files. Use the base
+ref appropriate for the repo. `.staged` selects paths from the Git index and
+formats their working-tree contents.
 
 ```sh
 git diff --relative --name-only -z --diff-filter=ACMR BASE...HEAD -- '*.lean'
 git diff --relative --cached --name-only -z --diff-filter=ACMR -- '*.lean'
+git ls-files --modified --others --exclude-standard -z -- '*.lean'
 ```
 
 The launcher passes each path as a separate argument and succeeds immediately
 when the selection is empty. Pass paths explicitly to select specific files or
-directories. Use `--all` on its own or with formatter options to select every
-tracked Lean file in the target project.
+directories. Use `--all` on its own or with formatter options to select all
+tracked and unignored untracked Lean files in the target project.
 
 ```sh
 lake exe fmt --check

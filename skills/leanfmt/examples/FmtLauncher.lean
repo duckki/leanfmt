@@ -1,3 +1,5 @@
+import Std.Data.HashSet.Basic
+
 open System
 
 namespace FmtLauncher
@@ -69,28 +71,40 @@ private def parseArgs (args : List String) (options : LauncherArgs := {})
       else
         parseArgs rest { options with hasPaths := true }
 
-private def gitPaths (all : Bool) : IO (List String) := do
-  let args :=
-    if all then
-      #["ls-files", "--cached", "--deduplicate", "-z", "--", "*.lean"]
-    else
-      let diff := #["diff", "--relative", "--name-only", "-z", "--diff-filter=ACMR"]
-      match fileSelection with
-      | .branch base => diff ++ #[s!"{base}...HEAD", "--", "*.lean"]
-      | .staged => diff ++ #["--cached", "--", "*.lean"]
+private def gitLeanPaths (args : Array String) : IO (List String) := do
+  let args := args ++ #["-z", "--", "*.lean"]
   let result ← IO.Process.output { cmd := "git", args }
   unless result.exitCode == 0 do
     throw <| IO.userError s!"Git could not select Lean files:\n{result.stderr.trimAscii}"
+  return result.stdout.splitOn "\x00"
+
+private def gitPaths (all : Bool) : IO (List String) := do
+  let files := #["ls-files", "--others", "--exclude-standard"]
+  let diff := #["diff", "--relative", "--name-only", "--diff-filter=ACMR"]
   let paths ←
-    (result.stdout.splitOn "\x00").filterM
-      fun path => do
-        if path.isEmpty then
-          return false
-        match ← (FilePath.mk path).metadata.toBaseIO with
-        | .ok metadata => return metadata.type == .file
-        | .error (.noFileOrDirectory ..) => return false
-        | .error error => throw error
-  return paths.map fun path => if path.startsWith "-" then "./" ++ path else path
+    if all then
+      gitLeanPaths (files ++ #["--cached", "--deduplicate"])
+    else
+      let staged ← gitLeanPaths (diff.push "--cached")
+      match fileSelection with
+      | .staged => pure staged
+      | .branch base => do
+          let committed ← gitLeanPaths (diff.push s!"{base}...HEAD")
+          let working ← gitLeanPaths (files.push "--modified")
+          pure (committed ++ staged ++ working)
+  let mut seen : Std.HashSet String := {}
+  let mut selected := #[]
+  for path in paths do
+    if path.isEmpty || seen.contains path then
+      continue
+    seen := seen.insert path
+    match ← (FilePath.mk path).metadata.toBaseIO with
+    | .ok metadata =>
+        if metadata.type == .file then
+          selected := selected.push (if path.startsWith "-" then "./" ++ path else path)
+    | .error (.noFileOrDirectory ..) => pure ()
+    | .error error => throw error
+  return selected.toList
 
 private def resolveArgs (args : List String) : IO (Option (List String)) := do
   let options := parseArgs args
